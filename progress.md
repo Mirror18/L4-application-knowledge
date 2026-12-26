@@ -25,3 +25,8 @@
 - `app_server/core/evidence/collector.py`：`EvidenceCollector` 序号稳定映射、重复 ID 不覆盖原文、`persist()` 落库、`render_context()` 提示词契约；
 - `app_server/core/evidence/verifier.py`：`Verifier.verify_citations()` 校验 `[n]` 角标与 `path:line_start-line_end` 行号范围，`sanitize()` 输出安全文本；
 - 测试 `tests/test_evidence.py` 8 项通过；阶段报告 `docs/phase-reports/P1.3-证据池与反幻觉校验.md`。
+
+## 2026-12-27 (P1.4 任务生命周期管理与 SSE 事件流)
+- `app_server/core/orchestrator/`：`state.py`（状态迁移矩阵 + TaskContext）、`event_stream.py`（任务级 SSE 总线，回放/实时/关闭）、
+  `runtime.py`（Profile 门面：步骤三写、LLM 用量、证据发布、反幻觉校验、Trace）、`task_manager.py`（创建→驱动→终态→关闭流）；
+- 测试 `tests/test_orchestrator.py` 6 项通过；阶段报告 `docs/phase-reports/P1.4-任务编排与SSE事件流.md`。
