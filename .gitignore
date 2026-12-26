@@ -22,9 +22,11 @@ traces/
 *.key
 secrets/
 
-# 构建产物
+# 前端构建与依赖
+node_modules/
 dist/
-build/
+dist-ssr/
+*.local
 
 # IDE
 .idea/
