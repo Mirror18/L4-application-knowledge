@@ -82,13 +82,21 @@ class Verifier:
 
     @staticmethod
     def _claim_for(text: str, index: int) -> str | None:
-        """取 `[n]` 所在句子作为论断文本（截断到 200 字符）。"""
-        pattern = re.compile(rf"[^。\n.!?]*\[{index}\][^。\n.!?]*[。.!?]?")
-        match = pattern.search(text)
-        if not match:
-            return None
-        claim = match.group(0).strip()
-        return claim[:200] if claim else None
+        """取 `[n]` 所在句作为论断文本（截断到 200 字符）。
+
+        先按行切分，再取包含 `[index]` 的行；避免把 URI 中的 `.` 误判为句末。
+        """
+        for line in (text or "").splitlines():
+            if f"[{index}]" not in line:
+                continue
+            # 去掉行内可能存在的其他引用角标后再截断
+            stripped = line.strip()
+            if len(stripped) > 200:
+                position = stripped.find(f"[{index}]")
+                start = max(0, position - 120)
+                stripped = stripped[start : start + 200]
+            return stripped or None
+        return None
 
     @staticmethod
     def _evidence_dict(item: EvidenceItem) -> dict[str, Any]:

@@ -32,9 +32,9 @@
 
 ### Phase 3: REST API 暴露与 Vue 3 统一工作台 (Web UI)
 - [x] 暴露各 Profile 专有端点 (`api/routes_research.py`, `routes_coding.py`, `routes_rag.py`)
-- [ ] 构建 Vue 3 + Vite + TailwindCSS 统一前端工作台
-- [ ] 实现统一组件：`EvidenceDrawer.vue` (证据抽屉)、`CostMetrics.vue` (计费看板)、`DiffViewer.vue` (代码审核)
-- [ ] 实现三大应用视图与 SSE 实时进度通信
+- [x] 构建 Vue 3 + Vite + TailwindCSS 统一前端工作台
+- [x] 实现统一组件：`EvidenceDrawer.vue` (证据抽屉)、`CostMetrics.vue` (计费看板)、`DiffViewer.vue` (代码审核)
+- [x] 实现三大应用视图与 SSE 实时进度通信
 
 ### Phase 4: 容器化构建、腾讯云部署与端到端验收
 - [ ] 编写多阶段构建 `Dockerfile` 与 `docker-compose.yml`

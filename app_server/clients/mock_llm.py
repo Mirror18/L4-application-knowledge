@@ -50,6 +50,18 @@ class MockLLMClient:
         ]
         return json.dumps(questions, ensure_ascii=False)
 
+    def _rag_answer(self, prompt: str) -> str:
+        evidences = self._evidences(prompt)
+        if not evidences:
+            return "知识库中未找到相关依据，无法回答该问题。"
+        lines = []
+        for idx, _uri, snippet in evidences[:4]:
+            summary = snippet.replace("\n", " ").strip()
+            if len(summary) > 160:
+                summary = summary[:160] + "…"
+            lines.append(f"- {summary} [{idx}]")
+        return "\n".join(lines)
+
     def _synthesis(self, prompt: str) -> str:
         evidences = self._evidences(prompt)
         if not evidences:
@@ -112,6 +124,8 @@ class MockLLMClient:
             content = self._plan_subquestions(prompt)
         elif "CODING_PATCH" in tags:
             content = self._coding_patch(prompt)
+        elif "RAG_ANSWER" in tags:
+            content = self._rag_answer(prompt)
         elif "SYNTHESIS" in tags:
             content = self._synthesis(prompt)
         else:

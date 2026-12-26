@@ -129,7 +129,7 @@ class RagProfile:
                 {
                     "role": "user",
                     "content": (
-                        f"问题：{query}\n\n"
+                        f"[[RAG_ANSWER]]\n问题：{query}\n\n"
                         f"证据列表（格式：[序号] (来源) 原文）：\n{evidence_block}\n\n"
                         "请基于以上证据回答，并在结论后标注对应 [序号]。"
                     ),

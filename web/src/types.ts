@@ -1,0 +1,137 @@
+/** 与后端 REST API 对齐的前端类型定义。 */
+
+export type AppType = "research" | "coding" | "rag";
+
+export interface SpaceStats {
+  artifacts: number;
+  chunks: number;
+  evidences: number;
+}
+
+export interface Space {
+  id: string;
+  name: string;
+  space_type: "document" | "code_repo" | "web_snapshot";
+  description?: string | null;
+  tenant_id: string;
+  is_public: boolean;
+  config: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  stats?: SpaceStats;
+}
+
+export interface EvidenceItem {
+  id: string;
+  space_id?: string | null;
+  artifact_id?: string | null;
+  chunk_id?: string | null;
+  source_type: "web_url" | "code_file" | "doc_chunk";
+  uri: string;
+  title: string;
+  line_start?: number | null;
+  line_end?: number | null;
+  snippet: string;
+  confidence: number;
+  created_at?: string | null;
+}
+
+export interface Citation {
+  id: string;
+  task_id: string;
+  evidence_id: string;
+  citation_index: number;
+  claim_text?: string | null;
+  is_verified: boolean;
+  evidence?: EvidenceItem | null;
+}
+
+export interface TaskStep {
+  task_id: string;
+  step_id: string;
+  parent_step_id?: string | null;
+  step_index: number;
+  step_name: string;
+  step_type: string;
+  status: "pending" | "running" | "waiting_approval" | "completed" | "failed";
+  input_payload: Record<string, unknown>;
+  output_payload: Record<string, unknown>;
+  tokens_used: number;
+  cost_usd: number;
+  latency_ms: number;
+}
+
+export interface DiffPatch {
+  id: string;
+  task_id: string;
+  file_path: string;
+  original_code_snippet?: string | null;
+  modified_code_snippet?: string | null;
+  unified_diff: string;
+  sandbox_status: "pending" | "passed" | "failed" | "skipped";
+  sandbox_output?: string | null;
+  retry_count: number;
+  review_status: "pending" | "approved" | "rejected";
+  reviewer_comment?: string | null;
+}
+
+export interface Task {
+  id: string;
+  app_type: AppType;
+  title: string;
+  status: "pending" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+  input_params: Record<string, unknown>;
+  output_result?: string | null;
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_cost_usd: number;
+  latency_ms: number;
+  trace_id: string;
+  error_message?: string | null;
+  created_at: string;
+  completed_at?: string | null;
+  citations: Citation[];
+}
+
+export interface UsageMetrics {
+  llm_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  total_cost_usd: number;
+  latency_ms?: number;
+}
+
+export interface StreamEvent {
+  event: string;
+  data: Record<string, any>;
+  ts: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  llm_mode: string;
+  sandbox_mode: string;
+  search_provider: string;
+  default_model: string;
+  gateway_url: string;
+  agent_url: string;
+  workflow_url: string;
+  retrieval_top_k: number;
+  usd_to_rmb_rate: number;
+  trace_dir: string;
+}
+
+export interface SearchHit {
+  chunk_id: string;
+  space_id: string;
+  uri: string;
+  title: string;
+  line_start?: number | null;
+  line_end?: number | null;
+  score: number;
+  dense_score: number;
+  bm25_score: number;
+  content: string;
+}

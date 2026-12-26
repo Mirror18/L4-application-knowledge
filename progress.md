@@ -59,3 +59,11 @@
   `routes_rag.py`、`routes_research.py`、`routes_coding.py`（补丁/预览/审批）、`app.py`（lifespan 装配 + Trace 中间件 + 系统端点）；
 - 修复 `TaskManager.resolve_approval` 缺少 `InvalidTransitionError` 导入导致的 500；
 - 测试 `tests/test_api.py` 7 项通过；阶段报告 `docs/phase-reports/P3.1-REST-API路由层.md`。
+
+## 2026-12-27 (P3.2 Vue 3 统一工作台)
+- `web/`：Vue 3 + Vite + TypeScript + TailwindCSS；`api.ts`（REST + SSE 订阅/轮询降级）、`store.ts`（全局状态）、
+  组件 `EvidenceDrawer/CostMetrics/StepTimeline/DiffViewer/MarkdownView`，视图 `RagView/ResearchView/CodingView/SpacesView`；
+- 修复：Coding `waiting_approval` 时 SSE 不关闭导致 loading 卡住与指标为 0；RAG 提示词补 `[[RAG_ANSWER]]` 标签让 Mock 走证据分支；
+  `Verifier._claim_for` 按行取论断避免 URI 句点截断；
+- Playwright 真实浏览器验证 4 个场景（首页/RAG+抽屉/Research/Coding+审批）无 console error；`npm run build` 通过；
+- 阶段报告 `docs/phase-reports/P3.2-Vue3统一工作台.md`。
