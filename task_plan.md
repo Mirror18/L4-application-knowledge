@@ -13,9 +13,9 @@
 - [x] 确立 `CONVENTIONS.md`（代码风格、Trace 规范、反幻觉强制规范）
 - [x] 建立 `docs/` Diátaxis 四象限体系与导航 (`docs/README.md`)
 - [x] 编写数据库参考规范 (`docs/reference/database-schema.md`) 与架构原理文档 (`docs/explanation/kernel-profile-architecture.md`)
-- [ ] 创建 `pyproject.toml`、`requirements.txt`、基础配置文件
-- [ ] 搭建 `app_server/` 包目录骨架与健康检查 `GET /healthz` (:8400)
-- [ ] 实现 L1/L2/L3 客户端通信封装与 `X-Trace-Id` 透传机制
+- [x] 创建 `pyproject.toml`、`requirements.txt`、基础配置文件
+- [x] 搭建 `app_server/` 包目录骨架与健康检查 `GET /healthz` (:8400)
+- [x] 实现 L1/L2/L3 客户端通信封装与 `X-Trace-Id` 透传机制
 
 ### Phase 1: 核心存储与证据凭据引擎 (Core Kernel)
 - [ ] 实现 SQLAlchemy 2.0 异步数据库实体与 SQLite/PG 双引擎连接管理 (`core/store/`)

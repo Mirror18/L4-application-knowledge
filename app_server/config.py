@@ -1,47 +1,138 @@
-"""
-L4 配置管理
+"""L4 配置管理。
+
 读取环境变量与系统默认参数，严格遵守层间契约。
+`Settings` 在每次 `load_settings()` 时重新读取环境变量，便于测试注入。
 """
+
+from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
+ENV_PREFIX = "AICODING_"
+
+
+def _env(name: str, default: str) -> str:
+    value = os.getenv(name)
+    return value if value not in (None, "") else default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw in (None, ""):
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
 class Settings(BaseModel):
+    """L4 运行配置（全部可由环境变量覆盖）。"""
+
     # 服务监听配置
-    host: str = Field(default=os.getenv("HOST", "0.0.0.0"))
-    port: int = Field(default=int(os.getenv("PORT", "8400")))
-    web_port: int = Field(default=int(os.getenv("WEB_PORT", "8080")))
-    
+    host: str = Field(default="0.0.0.0")
+    port: int = Field(default=8400)
+    web_port: int = Field(default=8080)
+
     # 存储配置
-    database_url: str = Field(
-        default=os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./data/l4_app.db")
-    )
-    data_dir: Path = Field(
-        default=Path(os.getenv("AICODING_DATA_DIR", "./data"))
-    )
-    
+    database_url: str = Field(default="sqlite+aiosqlite:///./data/l4_app.db")
+    data_dir: Path = Field(default=Path("./data"))
+
     # 下层服务调用契约 (Integration Contract)
-    gateway_url: str = Field(
-        default=os.getenv("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1")
-    )
-    gateway_key: str = Field(
-        default=os.getenv("AICODING_GATEWAY_KEY", "default_key")
-    )
-    agent_url: str = Field(
-        default=os.getenv("AICODING_AGENT_URL", "http://127.0.0.1:8200")
-    )
-    workflow_url: str = Field(
-        default=os.getenv("AICODING_WORKFLOW_URL", "http://127.0.0.1:8300")
-    )
-    
+    gateway_url: str = Field(default="http://127.0.0.1:8100/v1")
+    gateway_key: str = Field(default="default_key")
+    agent_url: str = Field(default="http://127.0.0.1:8200")
+    workflow_url: str = Field(default="http://127.0.0.1:8300")
+    default_model: str = Field(default="qwen3-0.6b")
+
+    # 调用行为
+    request_timeout_seconds: float = Field(default=120.0)
+    max_retries: int = Field(default=3)
+    retry_backoff_seconds: float = Field(default=0.2)
+
+    # 运行模式
+    llm_mode: Literal["l1", "mock"] = Field(default="l1")
+    sandbox_mode: Literal["local", "l2"] = Field(default="local")
+    search_provider: Literal["auto", "local", "duckduckgo"] = Field(default="auto")
+
+    # 本地计费折算（与 L1 网关价格表保持一致；本地模型默认 0）
+    price_input_per_1m_usd: float = Field(default=0.0)
+    price_output_per_1m_usd: float = Field(default=0.0)
+    usd_to_rmb_rate: float = Field(default=7.2)
+
     # 全链路追踪 Trace
-    trace_dir: Path = Field(
-        default=Path(os.getenv("AICODING_TRACE_DIR", "./traces"))
+    trace_dir: Path = Field(default=Path("./traces"))
+
+    # 检索参数
+    chunk_size: int = Field(default=800)
+    chunk_overlap: int = Field(default=100)
+    embedding_dim: int = Field(default=256)
+    retrieval_top_k: int = Field(default=6)
+    bm25_k1: float = Field(default=1.5)
+    bm25_b: float = Field(default=0.75)
+
+    # 联网抓取
+    web_fetch_timeout_seconds: float = Field(default=15.0)
+    web_fetch_max_bytes: int = Field(default=2_000_000)
+    web_fetch_max_chars: int = Field(default=20_000)
+
+
+def load_settings() -> Settings:
+    """从环境变量构造 Settings（每次调用重新读取）。"""
+    return Settings(
+        host=_env("HOST", "0.0.0.0"),
+        port=_env_int("PORT", 8400),
+        web_port=_env_int("WEB_PORT", 8080),
+        database_url=_env(
+            "DATABASE_URL", "sqlite+aiosqlite:///./data/l4_app.db"
+        ),
+        data_dir=Path(_env("AICODING_DATA_DIR", "./data")),
+        gateway_url=_env("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1").rstrip("/"),
+        gateway_key=_env("AICODING_GATEWAY_KEY", "default_key"),
+        agent_url=_env("AICODING_AGENT_URL", "http://127.0.0.1:8200").rstrip("/"),
+        workflow_url=_env("AICODING_WORKFLOW_URL", "http://127.0.0.1:8300").rstrip("/"),
+        default_model=_env("AICODING_DEFAULT_MODEL", "qwen3-0.6b"),
+        request_timeout_seconds=_env_float("AICODING_REQUEST_TIMEOUT", 120.0),
+        max_retries=_env_int("AICODING_MAX_RETRIES", 3),
+        retry_backoff_seconds=_env_float("AICODING_RETRY_BACKOFF", 0.2),
+        llm_mode=_env("AICODING_LLM_MODE", "l1"),  # type: ignore[arg-type]
+        sandbox_mode=_env("AICODING_SANDBOX_MODE", "local"),  # type: ignore[arg-type]
+        search_provider=_env("AICODING_SEARCH_PROVIDER", "auto"),  # type: ignore[arg-type]
+        price_input_per_1m_usd=_env_float("AICODING_PRICE_INPUT_PER_1M_USD", 0.0),
+        price_output_per_1m_usd=_env_float("AICODING_PRICE_OUTPUT_PER_1M_USD", 0.0),
+        usd_to_rmb_rate=_env_float("AICODING_USD_TO_RMB_RATE", 7.2),
+        trace_dir=Path(_env("AICODING_TRACE_DIR", "./traces")),
+        chunk_size=_env_int("AICODING_CHUNK_SIZE", 800),
+        chunk_overlap=_env_int("AICODING_CHUNK_OVERLAP", 100),
+        embedding_dim=_env_int("AICODING_EMBEDDING_DIM", 256),
+        retrieval_top_k=_env_int("AICODING_RETRIEVAL_TOP_K", 6),
+        bm25_k1=_env_float("AICODING_BM25_K1", 1.5),
+        bm25_b=_env_float("AICODING_BM25_B", 0.75),
+        web_fetch_timeout_seconds=_env_float("AICODING_WEB_FETCH_TIMEOUT", 15.0),
+        web_fetch_max_bytes=_env_int("AICODING_WEB_FETCH_MAX_BYTES", 2_000_000),
+        web_fetch_max_chars=_env_int("AICODING_WEB_FETCH_MAX_CHARS", 20_000),
     )
 
-settings = Settings()
 
-# 确保运行时基础目录存在
-settings.data_dir.mkdir(parents=True, exist_ok=True)
-settings.trace_dir.mkdir(parents=True, exist_ok=True)
+def ensure_runtime_dirs(settings_obj: Settings) -> None:
+    """确保运行时数据与 Trace 目录存在。"""
+    settings_obj.data_dir.mkdir(parents=True, exist_ok=True)
+    settings_obj.trace_dir.mkdir(parents=True, exist_ok=True)
+
+
+settings = load_settings()
+ensure_runtime_dirs(settings)

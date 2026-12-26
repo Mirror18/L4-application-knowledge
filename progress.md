@@ -7,3 +7,10 @@
 - 建立 Diátaxis 四象限文档架构，输出 `docs/README.md` 与原理解释 `docs/explanation/kernel-profile-architecture.md`；
 - 更新项目边界说明 `BOUNDARY.md` 与开发规范 `CONVENTIONS.md`；
 - 初始化工程跟踪机制：`task_plan.md`、`findings.md`、`progress.md`。
+
+## 2026-12-27 (P0 工程化与下层客户端封装)
+- 重构 `app_server/config.py`：`load_settings()` 每次读取环境变量，补齐模型/检索/计费/抓取配置项；
+- 实现 `app_server/clients/`：`BaseHTTPClient` 指数退避重试与错误映射、`L1GatewayClient`（OpenAI 兼容 + 计费折算）、
+  `L2AgentClient`、`L3WorkflowClient`、`MockLLMClient` 与 `create_clients()` 工厂；
+- `app_server/trace.py`：可注入目录的 `Tracer`、`normalize_kind()` 契约归一化、`read_events()` 回读；
+- 测试 `tests/test_clients_phase0.py` 8 项通过；阶段报告见 `docs/phase-reports/P0-工程化与层间客户端.md`。
