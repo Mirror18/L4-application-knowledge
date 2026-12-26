@@ -35,3 +35,9 @@
 - `app_server/apps/base.py`：JSON 解析、证据提示词拼装、引用明细生成、未验证标记追加；
 - `app_server/apps/rag/`：`router.py`（空间语义路由打分）、`profile.py`（四步：路由→混检→带引用生成→反幻觉校验，无证据不调 LLM）；
 - 测试 `tests/test_rag_profile.py` 5 项通过；阶段报告 `docs/phase-reports/P2.1-MultiSpaceRAG-Profile.md`。
+
+## 2026-12-27 (P2.2 Deep Research Profile)
+- `app_server/apps/research/`：`planner.py`（子问题拆解+兜底）、`crawler.py`（本地快照/DDG 搜索/网页正文提取）、
+  `synthesizer.py`（长报告+反幻觉净化）、`profile.py`（规划→逐子问题抓取→交叉验证→报告，子步骤挂 parent_step_id）；
+- 修复 HTML 提取 `<title>` 被 `<head>` 跳过深度吞掉、子步骤 `parent_step_id` 取值为 None 两个 bug；
+- 测试 `tests/test_research_profile.py` 7 项通过；阶段报告 `docs/phase-reports/P2.2-DeepResearch-Profile.md`。
