@@ -1,0 +1,388 @@
+"""知识空间引擎：空间管理、文档/代码/网页入库、Dense+BM25 混合检索。"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from app_server.config import Settings
+from app_server.core.models.evidence import EvidenceItem
+from app_server.core.models.ids import new_id
+from app_server.core.models.space import SpaceCreate, SpaceRead
+from app_server.core.spaces.chunking import chunk_text
+from app_server.core.spaces.embeddings import cosine_similarity, embed_text
+from app_server.core.spaces.text import count_tokens, tokenize
+from app_server.core.store.db import Database
+from app_server.core.store.repository import Repositories
+from app_server.core.store.tables import ArtifactRow, ChunkRow
+
+_CODE_EXTENSIONS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".vue", ".java", ".go", ".rs", ".rb",
+    ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".php", ".sh", ".sql", ".yaml",
+    ".yml", ".toml", ".json", ".md", ".txt",
+}
+
+
+class SpaceNotFoundError(LookupError):
+    """空间不存在。"""
+
+
+@dataclass
+class RetrievedChunk:
+    """一次检索命中的切片与融合得分。"""
+
+    chunk_id: str
+    space_id: str
+    artifact_id: str
+    content: str
+    uri: str
+    title: str
+    line_start: int | None = None
+    line_end: int | None = None
+    dense_score: float = 0.0
+    bm25_score: float = 0.0
+    score: float = 0.0
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_evidence(self, *, evidence_id: str | None = None) -> EvidenceItem:
+        """把命中切片转为不可篡改的证据（原文 = 切片内容）。"""
+        source_type = "code_file" if self.metadata.get("kind") == "code" else "doc_chunk"
+        return EvidenceItem(
+            id=evidence_id or new_id("evidence"),
+            space_id=self.space_id,
+            artifact_id=self.artifact_id,
+            chunk_id=self.chunk_id,
+            source_type=source_type,  # type: ignore[arg-type]
+            uri=self.uri,
+            title=self.title,
+            line_start=self.line_start,
+            line_end=self.line_end,
+            snippet=self.content,
+            confidence=round(max(0.0, min(1.0, self.score)), 4),
+        )
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class SpaceEngine:
+    """知识空间引擎：统一承载文档、代码仓库与网页快照。"""
+
+    def __init__(self, database: Database, settings: Settings) -> None:
+        self.database = database
+        self.settings = settings
+
+    # ------------------------------------------------------------------ 空间管理
+
+    async def create_space(self, payload: SpaceCreate, *, space_id: str | None = None) -> SpaceRead:
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            return await repos.spaces.create(payload, space_id=space_id)
+
+    async def get_space(self, space_id: str) -> SpaceRead:
+        async with self.database.session() as session:
+            space = await Repositories(session).spaces.get(space_id)
+        if space is None:
+            raise SpaceNotFoundError(f"知识空间不存在: {space_id}")
+        return space
+
+    async def list_spaces(self, *, tenant_id: str | None = None) -> list[SpaceRead]:
+        async with self.database.session() as session:
+            return await Repositories(session).spaces.list(tenant_id=tenant_id)
+
+    async def space_stats(self, space_id: str) -> dict[str, int]:
+        async with self.database.session() as session:
+            return await Repositories(session).spaces.stats(space_id)
+
+    async def delete_space(self, space_id: str) -> bool:
+        async with self.database.session() as session:
+            return await Repositories(session).spaces.delete(space_id)
+
+    # ------------------------------------------------------------------ 入库
+
+    async def ingest_document(
+        self,
+        space_id: str,
+        *,
+        uri: str,
+        title: str | None = None,
+        content: str,
+        kind: str = "document",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """把一个文档/代码/快照文本切片入库，返回统计信息。"""
+        space = await self.get_space(space_id)
+        content_hash = _sha256(content)
+        drafts = chunk_text(
+            content,
+            size=int(space.config.get("chunk_size") or self.settings.chunk_size),
+            overlap=int(space.config.get("chunk_overlap") or self.settings.chunk_overlap),
+        )
+        dim = self.settings.embedding_dim
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            artifact = await repos.artifacts.find_artifact_by_uri(space_id, uri)
+            if artifact is not None:
+                # 内容未变化则跳过重建
+                if artifact.content_hash == content_hash:
+                    chunks = await repos.artifacts.list_chunks(space_id, artifact_id=artifact.id)
+                    return {
+                        "artifact_id": artifact.id,
+                        "chunk_count": len(chunks),
+                        "skipped": True,
+                        "content_hash": content_hash,
+                    }
+                await repos.artifacts.delete_artifact_chunks(artifact.id)
+                await repos.evidences.delete_for_artifact(artifact.id)
+                artifact.content_hash = content_hash
+                artifact.raw_content = content
+                artifact.title = title or artifact.title
+                artifact.file_size_bytes = len(content.encode("utf-8"))
+                artifact.extra = {**(metadata or {}), "kind": kind}
+            else:
+                artifact = await repos.artifacts.create_artifact(
+                    space_id=space_id,
+                    uri=uri,
+                    title=title or Path(uri).name or uri,
+                    content_hash=content_hash,
+                    raw_content=content,
+                    file_size_bytes=len(content.encode("utf-8")),
+                    metadata={**(metadata or {}), "kind": kind},
+                )
+            for draft in drafts:
+                chunk_meta = {
+                    "embedding": embed_text(draft.content, dim),
+                    "kind": kind,
+                    "content_hash": content_hash,
+                }
+                if metadata:
+                    for key, value in metadata.items():
+                        chunk_meta.setdefault(key, value)
+                await repos.artifacts.add_chunk(
+                    space_id=space_id,
+                    artifact_id=artifact.id,
+                    chunk_index=draft.chunk_index,
+                    content=draft.content,
+                    token_count=draft.token_count,
+                    line_start=draft.line_start,
+                    line_end=draft.line_end,
+                    metadata=chunk_meta,
+                )
+            return {
+                "artifact_id": artifact.id,
+                "chunk_count": len(drafts),
+                "skipped": False,
+                "content_hash": content_hash,
+                "space_id": space.id,
+                "uri": uri,
+            }
+
+    async def ingest_code_file(
+        self,
+        space_id: str,
+        *,
+        path: str,
+        content: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """代码文件入库（按行号切片，供 `path:line_start-line_end` 引用）。"""
+        return await self.ingest_document(
+            space_id,
+            uri=path,
+            title=Path(path).name,
+            content=content,
+            kind="code",
+            metadata=metadata,
+        )
+
+    async def ingest_directory(
+        self,
+        space_id: str,
+        directory: str | Path,
+        *,
+        max_files: int = 200,
+        max_file_bytes: int = 400_000,
+        extensions: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """把一个本地目录（代码仓库）批量入库。"""
+        root = Path(directory).expanduser().resolve()
+        if not root.is_dir():
+            raise FileNotFoundError(f"目录不存在: {root}")
+        allowed = extensions or _CODE_EXTENSIONS
+        files: list[dict[str, Any]] = []
+        skipped: list[str] = []
+        for path in sorted(root.rglob("*")):
+            if len(files) >= max_files:
+                break
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if any(part.startswith(".") for part in path.relative_to(root).parts):
+                continue
+            if path.suffix.lower() not in allowed:
+                continue
+            if path.stat().st_size > max_file_bytes:
+                skipped.append(rel)
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                skipped.append(rel)
+                continue
+            result = await self.ingest_code_file(space_id, path=rel, content=content)
+            files.append({"path": rel, **result})
+        return {"root": str(root), "files": files, "skipped": skipped, "count": len(files)}
+
+    # ------------------------------------------------------------------ 检索
+
+    async def search(
+        self,
+        space_ids: list[str],
+        query: str,
+        *,
+        top_k: int | None = None,
+        artifact_ids: list[str] | None = None,
+    ) -> list[RetrievedChunk]:
+        """在指定空间集合内执行 Dense + BM25 混合检索。
+
+        融合方式：对两路分数各自 min-max 归一化后加权求和（默认各 0.5），
+        再按融合分数倒序返回 top_k。
+        """
+        if not space_ids or not query.strip():
+            return []
+        top_k = top_k or self.settings.retrieval_top_k
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            rows: list[tuple[ChunkRow, ArtifactRow]] = []
+            for space_id in space_ids:
+                artifacts = await repos.artifacts.list_artifacts(space_id)
+                artifact_map: dict[str, ArtifactRow] = {}
+                for artifact in artifacts:
+                    if artifact_ids and artifact.id not in artifact_ids:
+                        continue
+                    artifact_map[artifact.id] = artifact
+                if not artifact_map:
+                    continue
+                for chunk in await repos.artifacts.list_chunks(space_id):
+                    artifact = artifact_map.get(chunk.artifact_id)
+                    if artifact is None:
+                        continue
+                    rows.append((chunk, artifact))
+        if not rows:
+            return []
+
+        query_vec = embed_text(query, self.settings.embedding_dim)
+        query_tokens = tokenize(query)
+        dense_scores: list[float] = []
+        for chunk, _ in rows:
+            vector = (chunk.extra or {}).get("embedding") or []
+            dense_scores.append(cosine_similarity(query_vec, vector))
+
+        bm25_scores = self._bm25(rows, query_tokens)
+        dense_norm = _minmax(dense_scores)
+        bm25_norm = _minmax(bm25_scores)
+        fused = [
+            0.5 * dense_norm[i] + 0.5 * bm25_norm[i] for i in range(len(rows))
+        ]
+        # 双路都为 0 的切片直接丢弃，避免无关噪声进入证据池
+        ranked = sorted(
+            (
+                (fused[i], dense_scores[i], bm25_scores[i], rows[i])
+                for i in range(len(rows))
+                if dense_scores[i] > 0.0001 or bm25_scores[i] > 0.0001
+            ),
+            key=lambda item: item[0],
+            reverse=True,
+        )[:top_k]
+        results: list[RetrievedChunk] = []
+        for fused_score, dense, bm25, (chunk, artifact) in ranked:
+            results.append(
+                RetrievedChunk(
+                    chunk_id=chunk.id,
+                    space_id=chunk.space_id,
+                    artifact_id=chunk.artifact_id,
+                    content=chunk.content,
+                    uri=artifact.uri,
+                    title=artifact.title or artifact.uri,
+                    line_start=chunk.line_start,
+                    line_end=chunk.line_end,
+                    dense_score=round(dense, 6),
+                    bm25_score=round(bm25, 6),
+                    score=round(fused_score, 6),
+                    metadata=dict(chunk.extra or {}),
+                )
+            )
+        return results
+
+    def _bm25(
+        self,
+        rows: list[tuple[ChunkRow, ArtifactRow]],
+        query_tokens: list[str],
+    ) -> list[float]:
+        if not query_tokens:
+            return [0.0] * len(rows)
+        docs = [tokenize(chunk.content) for chunk, _ in rows]
+        n_docs = len(docs)
+        avg_len = sum(len(doc) for doc in docs) / max(1, n_docs)
+        df: dict[str, int] = {}
+        for doc in docs:
+            for token in set(doc):
+                df[token] = df.get(token, 0) + 1
+        k1 = self.settings.bm25_k1
+        b = self.settings.bm25_b
+        scores: list[float] = []
+        for doc in docs:
+            length = len(doc) or 1
+            tf: dict[str, int] = {}
+            for token in doc:
+                tf[token] = tf.get(token, 0) + 1
+            score = 0.0
+            for token in query_tokens:
+                freq = tf.get(token, 0)
+                if freq == 0:
+                    continue
+                n_q = df.get(token, 0)
+                idf = math.log(1 + (n_docs - n_q + 0.5) / (n_q + 0.5))
+                denom = freq + k1 * (1 - b + b * length / avg_len)
+                score += idf * (freq * (k1 + 1)) / denom
+            scores.append(score)
+        return scores
+
+
+def _minmax(values: list[float]) -> list[float]:
+    if not values:
+        return []
+    lo, hi = min(values), max(values)
+    if hi - lo < 1e-9:
+        return [1.0 if hi > 0 else 0.0 for _ in values]
+    return [(v - lo) / (hi - lo) for v in values]
+
+
+_SYMBOL_RE = re.compile(r"^(?:def|class|function|func|fn|interface|struct|enum)\s+(\w+)", re.M)
+
+
+def extract_symbols(content: str) -> list[dict[str, Any]]:
+    """轻量符号提取（函数/类定义），供代码空间定位使用。"""
+    symbols: list[dict[str, Any]] = []
+    for match in _SYMBOL_RE.finditer(content):
+        line = content[: match.start()].count("\n") + 1
+        symbols.append({"name": match.group(1), "line": line, "kind": "symbol"})
+    return symbols
+
+
+__all__ = [
+    "SpaceEngine",
+    "SpaceNotFoundError",
+    "RetrievedChunk",
+    "extract_symbols",
+    "chunk_text",
+    "embed_text",
+    "cosine_similarity",
+    "tokenize",
+    "count_tokens",
+]

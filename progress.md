@@ -14,3 +14,9 @@
   `L2AgentClient`、`L3WorkflowClient`、`MockLLMClient` 与 `create_clients()` 工厂；
 - `app_server/trace.py`：可注入目录的 `Tracer`、`normalize_kind()` 契约归一化、`read_events()` 回读；
 - 测试 `tests/test_clients_phase0.py` 8 项通过；阶段报告见 `docs/phase-reports/P0-工程化与层间客户端.md`。
+
+## 2026-12-27 (P1.2 知识空间引擎与混合检索)
+- `app_server/core/spaces/`：`text.py`（中英文分词/计数）、`chunking.py`（行对齐重叠切片）、
+  `embeddings.py`（blake2b 哈希向量 + 余弦）、`engine.py`（空间 CRUD / 文档与代码入库 / Dense+BM25 融合检索 / 证据转换）；
+- 增量入库：同 uri 内容哈希不变则 `skipped`，变化则重建切片与证据；
+- 测试 `tests/test_spaces.py` 8 项通过；阶段报告 `docs/phase-reports/P1.2-知识空间与混合检索.md`。
