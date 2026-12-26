@@ -20,7 +20,7 @@
 ### Phase 1: 核心存储与证据凭据引擎 (Core Kernel)
 - [x] 实现 SQLAlchemy 2.0 异步数据库实体与 SQLite/PG 双引擎连接管理 (`core/store/`)
 - [x] 实现知识空间抽象与切片检索 (`core/spaces/`：Document / Code / Web 快照)
-- [ ] 实现不可篡改证据池与反幻觉校验器 (`core/evidence/`：EvidenceCollector & Verifier)
+- [x] 实现不可篡改证据池与反幻觉校验器 (`core/evidence/`：EvidenceCollector & Verifier)
 - [ ] 实现统一任务生命周期管理与 SSE 事件流分发 (`core/orchestrator/`)
 - [ ] 编写核心内核单元测试 (`tests/test_spaces.py`, `tests/test_evidence.py`)
 
