@@ -25,7 +25,7 @@
 - [x] 编写核心内核单元测试 (`tests/test_spaces.py`, `tests/test_evidence.py`)
 
 ### Phase 2: 三大特化应用 Profile 研发 (App Profiles)
-- [ ] 实现 **Multi-Space RAG Profile** (多空间路由 + 混合检索 + 带引用生成)
+- [x] 实现 **Multi-Space RAG Profile** (多空间路由 + 混合检索 + 带引用生成)
 - [ ] 实现 **Deep Research Profile** (子问题树分解 + 网页抓取 + 证据交叉验证报告)
 - [ ] 实现 **Coding Agent Profile** (代码检索 + Diff 生成 + L2 沙箱执行测试反馈循环)
 - [ ] 编写三大应用 Profile 场景化测试用例

@@ -30,3 +30,8 @@
 - `app_server/core/orchestrator/`：`state.py`（状态迁移矩阵 + TaskContext）、`event_stream.py`（任务级 SSE 总线，回放/实时/关闭）、
   `runtime.py`（Profile 门面：步骤三写、LLM 用量、证据发布、反幻觉校验、Trace）、`task_manager.py`（创建→驱动→终态→关闭流）；
 - 测试 `tests/test_orchestrator.py` 6 项通过；阶段报告 `docs/phase-reports/P1.4-任务编排与SSE事件流.md`。
+
+## 2026-12-27 (P2.1 Multi-Space RAG Profile)
+- `app_server/apps/base.py`：JSON 解析、证据提示词拼装、引用明细生成、未验证标记追加；
+- `app_server/apps/rag/`：`router.py`（空间语义路由打分）、`profile.py`（四步：路由→混检→带引用生成→反幻觉校验，无证据不调 LLM）；
+- 测试 `tests/test_rag_profile.py` 5 项通过；阶段报告 `docs/phase-reports/P2.1-MultiSpaceRAG-Profile.md`。
