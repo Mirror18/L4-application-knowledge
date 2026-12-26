@@ -128,9 +128,9 @@ app_server/clients/                      下层调用适配器
 - **主关系存储**：采用 SQLAlchemy 2.0 Async。
   - 本地单机：`sqlite+aiosqlite:///./data/l4_app.db`（默认启用 WAL 模式）；
   - 生产环境：`postgresql+asyncpg://user:pass@host:5432/aicoding_l4`（通过 `DATABASE_URL` 环境变量注入）。
-- **向量/倒排检索存储**：
-  - 本地开发：轻量嵌入式 Chroma 或 LanceDB；
-  - 生产环境：PostgreSQL pgvector 或外置向量服务。
+- **Dense 向量检索**：本地确定性哈希向量（Hashing Trick，`app_server/core/spaces/embeddings.py:embed_text`，blake2b 符号哈希 + L2 归一化，维度默认 256，可由 `AICODING_EMBEDDING_DIM` 配置），**直接存于 `chunks.metadata.embedding`**（SQLite/PG 通用 JSON 列），余弦相似度在内存计算；
+- **Sparse 检索**：BM25 内存计算（`chunks.content`）；
+- **不依赖外部向量库**：无 Chroma / LanceDB / pgvector / Qdrant，零外部 embedding 服务。
 
 ### 3.2 实体关系模型（ER 拓扑）
 
@@ -158,10 +158,18 @@ app_server/clients/                      下层调用适配器
     │
     ├───── N ──▶ [diff_patches] (Coding 专属: 代码补丁与测试结果)
     │
-    └───── N ──▶ [chat_messages] (RAG 专属: 对话历史与多轮上下文)
+    ├───── N ──▶ [chat_messages] (RAG 专属: 对话历史与多轮上下文)
+    │                ▲
+    │                │ 1
+    └───── N ──▶ [chat_threads] (RAG 会话线程, selected_space_ids)
 ```
 
-### 3.3 核心数据表结构（DDL）
+> 完整 10 张表 DDL、索引清单与字段字典见 [`docs/reference/database-schema.md`](docs/reference/database-schema.md)（DDL 真相源）。
+
+### 3.3 核心数据表结构（DDL 摘要）
+
+下表为速览；10 张表的完整 DDL、索引清单与字段字典以 [`docs/reference/database-schema.md`](docs/reference/database-schema.md) 为唯一真相源，
+避免两处漂移。
 
 #### (1) `spaces` 知识空间表
 ```sql
@@ -207,8 +215,8 @@ CREATE TABLE chunks (
     token_count INTEGER NOT NULL,                -- Token 计数
     line_start INTEGER,                          -- 起始行号
     line_end INTEGER,                            -- 结束行号
-    vector_id VARCHAR(128),                      -- 向量库内索引 ID
-    metadata JSONB DEFAULT '{}',
+    vector_id VARCHAR(128),                      -- 预留字段，当前代码未使用
+    metadata JSONB DEFAULT '{}',                 -- Dense 向量存于 metadata.embedding（本地哈希向量）
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_chunks_space_artifact ON chunks(space_id, artifact_id);

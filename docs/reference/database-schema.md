@@ -20,6 +20,9 @@
 
 ## 二、实体关系 (ER) 拓扑图
 
+10 张表：`spaces` / `source_artifacts` / `chunks` / `evidences` / `tasks` / `task_steps` /
+`task_citations` / `diff_patches` / `chat_threads` / `chat_messages`。
+
 ```
  ┌────────────────┐ 1
  │     spaces     ├───────────────┐
@@ -44,12 +47,28 @@
  └───────┬────────┘                                        └────────────────┘
          │ 1
          ├───────────────────────────────┬───────────────────────────────┐
-         ▼ N                             ▼ N                             ▼ N
- ┌────────────────┐              ┌────────────────┐              ┌────────────────┐
- │   task_steps   │              │  diff_patches  │              │ chat_messages  │
- │ (进度与子问题) │              │  (Coding 专用) │              │  (RAG 会话)    │
- └────────────────┘              └────────────────┘              └────────────────┘
+         ▼ N                             ▼ N                             │
+ ┌────────────────┐              ┌────────────────┐                      │
+ │   task_steps   │              │  diff_patches  │                      │
+ │ (进度与子问题) │              │  (Coding 专用) │                      │
+ └────────────────┘              └────────────────┘                      │
+                                                                         │
+ ┌────────────────┐ 1                                                    │
+ │  chat_threads  ├──────────────────────────────────────────────────────┘
+ │ (RAG 会话线程) │  注：chat_threads 与 tasks/evidences 无外键关联
+ └───────┬────────┘
+         │ 1
+         ▼ N
+ ┌────────────────┐
+ │ chat_messages  │  (thread_id → chat_threads.id ON DELETE CASCADE)
+ │  (RAG 会话)    │
+ └────────────────┘
 ```
+
+关系要点：
+- `chat_threads` 独立存储会话线程（`selected_space_ids` 指定参与检索的空间），与 `tasks` / `evidences` 无外键；
+- `chat_messages` 通过 `thread_id → chat_threads.id`（ON DELETE CASCADE）挂接，记录 `role` / `content` / `tokens_used` / `cost_usd` / `trace_id`；
+- 其余外键与级联策略见下方 DDL。
 
 ---
 
@@ -95,8 +114,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     token_count INTEGER NOT NULL,
     line_start INTEGER,
     line_end INTEGER,
-    vector_id VARCHAR(128),
-    metadata JSONB DEFAULT '{}',
+    vector_id VARCHAR(128),                      -- 预留字段，当前代码未使用
+    metadata JSONB DEFAULT '{}',                 -- 含 embedding: 本地确定性哈希向量（默认 256 维）
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_chunks_space_artifact ON chunks(space_id, artifact_id);
@@ -223,8 +242,36 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, 
 
 ---
 
-## 五、数据库迁移与连接池配置
+## 五、混合检索向量存储与索引清单
 
+### 5.1 Dense 向量存储（无外部向量库）
+
+- 实现：`app_server/core/spaces/embeddings.py:embed_text`，Hashing Trick（blake2b 8 字节摘要 → `index = value % dim`、`sign` 取第 63 位）+ L2 归一化，余弦相似度 `cosine_similarity` 内存计算；
+- 维度：默认 **256**，由 `AICODING_EMBEDDING_DIM` 环境变量配置（`app_server/config.py`）；
+- 存储位置：`chunks.metadata.embedding`（JSON 列表，SQLite 与 PostgreSQL 通用，由 `ChunkRow.extra` 映射为 `metadata` 列）；
+  写入见 `app_server/core/spaces/engine.py:159`，读取见 `engine.py:283`；
+- Sparse 检索：BM25 在内存中对 `chunks.content` 计算，与 Dense 结果混合重排；
+- `chunks.vector_id` 列存在但**当前代码未使用**（预留给后续外置向量库）；
+- **不依赖 Chroma / LanceDB / pgvector / Qdrant**，无需外部 embedding 服务。
+
+### 5.2 索引清单（与 `app_server/core/store/tables.py` 一致）
+
+| 索引 | 表 | 列 | 用途 |
+|---|---|---|---|
+| `idx_spaces_tenant_type` | `spaces` | `(tenant_id, space_type)` | 按租户与空间类型过滤 |
+| `idx_artifacts_space_uri` | `source_artifacts` | `(space_id, uri)` | 空间内 URI 去重/定位 |
+| `idx_chunks_space_artifact` | `chunks` | `(space_id, artifact_id)` | 空间与资产切片读取 |
+| `idx_evidences_uri` | `evidences` | `(uri)` | 按来源 URI 检索证据 |
+| `idx_tasks_app_status` | `tasks` | `(app_type, status)` | 应用类型/状态筛选 |
+| `idx_tasks_trace` | `tasks` | `(trace_id)` | 按 Trace 关联任务 |
+| `idx_task_steps_order` | `task_steps` | `(task_id, step_index)` | SSE 步骤时序读取 |
+| `uq_task_citation_idx` | `task_citations` | `(task_id, citation_index)` UNIQUE | 引用角标唯一性 |
+| `idx_patches_task_file` | `diff_patches` | `(task_id, file_path)` | 按任务与文件定位补丁 |
+| `idx_chat_messages_thread` | `chat_messages` | `(thread_id, created_at)` | 会话消息按时间排序 |
+
+### 5.3 迁移与连接池配置
+
+建表由 `Base.metadata.create_all` 幂等完成（无 alembic / 迁移框架）；Schema 变更需手写迁移脚本并同步 `app_server/core/store/tables.py`。
 在 `app_server/core/store/db.py` 中统一配置连接池。针对 SQLite 开启 WAL 与外键约束：
 
 ```python

@@ -6,7 +6,7 @@
 
 ## 2. 数据库设计：轻量与生产的平衡
 - **发现**：单机开发如果硬依赖 PostgreSQL 和分布式向量数据库，启动和单测链路极长。
-- **决策**：采用 SQLAlchemy 2.0 Async + SQLite WAL 作为本地默认引擎，同时保留 PostgreSQL + pgvector 的生产适配能力。实体主键采用带前缀的 NanoID（`sp_`, `art_`, `chk_`, `ev_`, `task_`, `step_`, `patch_`），利于全链路排查。
+- **决策**：采用 SQLAlchemy 2.0 Async + SQLite WAL 作为本地默认引擎，同时保留 PostgreSQL 适配能力；向量检索使用本地确定性哈希向量存于 `chunks.metadata.embedding`（默认 256 维，`AICODING_EMBEDDING_DIM`）与 BM25 内存计算，**不依赖 pgvector / Chroma / LanceDB**。实体主键采用带前缀的 NanoID（`sp_`, `art_`, `chk_`, `ev_`, `task_`, `step_`, `patch_`），利于全链路排查。
 
 ## 3. 反幻觉机制：不可篡改证据池
 - **发现**：大模型生成报告时容易编造来源 URL 或虚构代码行号。
