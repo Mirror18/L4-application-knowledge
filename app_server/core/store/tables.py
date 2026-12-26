@@ -1,0 +1,253 @@
+"""SQLAlchemy 2.0 异步 ORM 实体（与 docs/reference/database-schema.md 对齐）。"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def utcnow() -> datetime:
+    """带 UTC 时区的当前时间。"""
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    """全部 ORM 表的声明基类。"""
+
+
+class SpaceRow(Base):
+    """知识空间表。"""
+
+    __tablename__ = "spaces"
+    __table_args__ = (Index("idx_spaces_tenant_type", "tenant_id", "space_type"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    space_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ArtifactRow(Base):
+    """原始实体资产表（文件 / 网页快照 / 代码文件）。"""
+
+    __tablename__ = "source_artifacts"
+    __table_args__ = (Index("idx_artifacts_space_uri", "space_id", "uri"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    space_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("spaces.id", ondelete="CASCADE"), nullable=False
+    )
+    uri: Mapped[str] = mapped_column(String(1024), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    raw_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(32), default="indexed")
+    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChunkRow(Base):
+    """混合检索切片表。embedding 存于 metadata 的 `embedding` 键（SQLite/PG 兼容）。"""
+
+    __tablename__ = "chunks"
+    __table_args__ = (Index("idx_chunks_space_artifact", "space_id", "artifact_id"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    space_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("spaces.id", ondelete="CASCADE"), nullable=False
+    )
+    artifact_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("source_artifacts.id", ondelete="CASCADE"), nullable=False
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    line_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    line_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vector_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EvidenceRow(Base):
+    """证据条目池：snippet 一旦写入不允许在仓储层更新。"""
+
+    __tablename__ = "evidences"
+    __table_args__ = (Index("idx_evidences_uri", "uri"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    space_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("spaces.id", ondelete="SET NULL"), nullable=True
+    )
+    artifact_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("source_artifacts.id", ondelete="SET NULL"), nullable=True
+    )
+    chunk_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("chunks.id", ondelete="SET NULL"), nullable=True
+    )
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    uri: Mapped[str] = mapped_column(String(1024), nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    line_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    line_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    snippet: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TaskRow(Base):
+    """统一任务主表。"""
+
+    __tablename__ = "tasks"
+    __table_args__ = (
+        Index("idx_tasks_app_status", "app_type", "status"),
+        Index("idx_tasks_trace", "trace_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    input_params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    output_result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskStepRow(Base):
+    """任务步骤时序表（SSE 进度驱动）。"""
+
+    __tablename__ = "task_steps"
+    __table_args__ = (Index("idx_task_steps_order", "task_id", "step_index"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_step_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    step_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    step_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    step_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="running")
+    input_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    output_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CitationRow(Base):
+    """报告引用关系表。"""
+
+    __tablename__ = "task_citations"
+    __table_args__ = (
+        UniqueConstraint("task_id", "citation_index", name="uq_task_citation_idx"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    evidence_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("evidences.id", ondelete="CASCADE"), nullable=False
+    )
+    citation_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    claim_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DiffPatchRow(Base):
+    """Coding Agent 代码补丁与审查表。"""
+
+    __tablename__ = "diff_patches"
+    __table_args__ = (Index("idx_patches_task_file", "task_id", "file_path"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    task_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    step_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    original_code_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    modified_code_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unified_diff: Mapped[str] = mapped_column(Text, nullable=False)
+    sandbox_status: Mapped[str] = mapped_column(String(32), default="pending")
+    sandbox_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    review_status: Mapped[str] = mapped_column(String(32), default="pending")
+    reviewer_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatThreadRow(Base):
+    """RAG 会话线程表。"""
+
+    __tablename__ = "chat_threads"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    selected_space_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatMessageRow(Base):
+    """RAG 会话消息表。"""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (Index("idx_chat_messages_thread", "thread_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
+    trace_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+ALL_TABLES = [
+    SpaceRow,
+    ArtifactRow,
+    ChunkRow,
+    EvidenceRow,
+    TaskRow,
+    TaskStepRow,
+    CitationRow,
+    DiffPatchRow,
+    ChatThreadRow,
+    ChatMessageRow,
+]
