@@ -1,0 +1,128 @@
+"""Coding 专有路由：任务下发、补丁预览与人工审批。"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
+
+from app_server.api.deps import get_state
+from app_server.api.errors import bad_request, conflict, not_found
+from app_server.core.models.diff import DiffReviewAction
+from app_server.core.models.task import TaskCreate
+from app_server.core.orchestrator import TaskNotFoundError
+from app_server.core.orchestrator.state import InvalidTransitionError
+from app_server.core.store import Repositories
+
+router = APIRouter(prefix="/v1/apps/coding", tags=["coding"])
+
+
+class CodingRequest(BaseModel):
+    """发起 Coding 任务请求体。"""
+
+    instruction: str = Field(description="修改要求")
+    space_ids: list[str] = Field(default_factory=list)
+    files: list[str] = Field(default_factory=list)
+    workdir: str | None = None
+    test_command: list[str] | None = None
+    top_k: int = 3
+    max_fix_rounds: int = 2
+    require_approval: bool = True
+    async_mode: bool = False
+
+
+@router.post("/tasks")
+async def create_coding_task(payload: CodingRequest, request: Request) -> Any:
+    """发起 Coding Agent 任务（检索 → Diff → 沙箱测试 → 审批挂起）。"""
+    state = get_state(request)
+    if not payload.instruction.strip():
+        return bad_request("instruction 不能为空")
+    input_params: dict[str, Any] = {
+        "instruction": payload.instruction,
+        "space_ids": payload.space_ids,
+        "files": payload.files,
+        "top_k": payload.top_k,
+        "max_fix_rounds": payload.max_fix_rounds,
+        "require_approval": payload.require_approval,
+    }
+    if payload.workdir:
+        input_params["workdir"] = payload.workdir
+    if payload.test_command:
+        input_params["test_command"] = payload.test_command
+    trace_id = request.state.trace_id
+    task_create = TaskCreate(
+        app_type="coding",
+        title=f"Coding: {payload.instruction[:40]}",
+        input_params=input_params,
+        trace_id=trace_id,
+    )
+    if payload.async_mode:
+        task = await state.task_manager.create_task(task_create, trace_id=trace_id)
+        asyncio.create_task(state.task_manager.run_task(task.id))
+        return {"id": task.id, "task_id": task.id, "status": task.status, "trace_id": task.trace_id}
+    final = await state.task_manager.submit_and_run(task_create, trace_id=trace_id)
+    return final.model_dump(mode="json")
+
+
+@router.get("/tasks/{task_id}/patches")
+async def list_patches(task_id: str, request: Request) -> Any:
+    """列出任务产生的全部代码补丁（含 unified diff 与沙箱结果）。"""
+    state = get_state(request)
+    try:
+        await state.task_manager.get_task(task_id)
+    except TaskNotFoundError as exc:
+        return not_found(str(exc), code="task_not_found")
+    async with state.database.session() as session:
+        patches = await Repositories(session).tasks.list_patches(task_id)
+    return {
+        "task_id": task_id,
+        "patches": [p.model_dump(mode="json") for p in patches],
+    }
+
+
+@router.post("/{task_id}/review")
+async def review_task(task_id: str, payload: DiffReviewAction, request: Request) -> Any:
+    """人工审批 Coding Agent 生成的 Diff 补丁（approve / reject）。"""
+    state = get_state(request)
+    try:
+        task = await state.task_manager.get_task(task_id)
+    except TaskNotFoundError as exc:
+        return not_found(str(exc), code="task_not_found")
+    if task.app_type != "coding":
+        return bad_request("该任务不是 coding 类型", code="invalid_app_type")
+    try:
+        updated = await state.task_manager.resolve_approval(
+            task_id, decision=payload.action, comment=payload.comment
+        )
+    except InvalidTransitionError as exc:
+        return conflict(str(exc), code="invalid_state")
+    except ValueError as exc:
+        return bad_request(str(exc))
+    return {
+        "task_id": task_id,
+        "status": updated.status,
+        "review_status": "approved" if payload.action == "approve" else "rejected",
+        "comment": payload.comment,
+    }
+
+
+@router.get("/tasks/{task_id}/files/{file_path:path}")
+async def preview_modified_file(task_id: str, file_path: str, request: Request) -> Any:
+    """查看补丁中的修改后内容（用于前端 Diff 视图）。"""
+    state = get_state(request)
+    async with state.database.session() as session:
+        patches = await Repositories(session).tasks.list_patches(task_id)
+    target = next((p for p in patches if p.file_path == file_path), None)
+    if target is None:
+        return not_found(f"补丁中不存在文件: {file_path}", code="patch_file_not_found")
+    return {
+        "file_path": target.file_path,
+        "original": target.original_code_snippet,
+        "modified": target.modified_code_snippet,
+        "unified_diff": target.unified_diff,
+        "sandbox_status": target.sandbox_status,
+        "review_status": target.review_status,
+    }

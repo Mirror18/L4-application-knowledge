@@ -1,23 +1,100 @@
-"""
-FastAPI 核心应用工厂
-"""
+"""FastAPI 核心应用工厂：生命周期管理、Trace 中间件、路由挂载与统一错误处理。"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-import uuid
 
-from app_server.config import settings
-from app_server.trace import tracer
+from app_server.api import (
+    routes_coding,
+    routes_rag,
+    routes_research,
+    routes_spaces,
+    routes_tasks,
+)
+from app_server.api.deps import AppState
+from app_server.api.errors import error_response
+from app_server.apps.coding import CodingProfile
+from app_server.apps.rag import RagProfile
+from app_server.apps.research import ResearchProfile
+from app_server.clients import create_clients
+from app_server.config import Settings, ensure_runtime_dirs, load_settings
+from app_server.core.orchestrator import EventStream, TaskManager
+from app_server.core.spaces import SpaceEngine
+from app_server.core.store import create_database
+from app_server.trace import Tracer
 
-def create_app() -> FastAPI:
+
+def _new_trace_id() -> str:
+    return f"tr_{uuid.uuid4().hex[:12]}"
+
+
+async def _build_state(settings: Settings) -> AppState:
+    """构造运行时状态：数据库、空间引擎、客户端、任务管理器与三大 Profile。"""
+    ensure_runtime_dirs(settings)
+    database = create_database(settings.database_url)
+    await database.init()
+    space_engine = SpaceEngine(database, settings)
+    clients = create_clients(settings)
+    stream = EventStream()
+    tracer = Tracer(settings.trace_dir)
+    task_manager = TaskManager(
+        database=database,
+        settings=settings,
+        clients=clients,
+        stream=stream,
+        tracer=tracer,
+    )
+    task_manager.register_profile("rag", RagProfile(space_engine, settings))
+    task_manager.register_profile(
+        "research", ResearchProfile(space_engine=space_engine, settings=settings)
+    )
+    task_manager.register_profile(
+        "coding", CodingProfile(space_engine=space_engine, settings=settings)
+    )
+    return AppState(
+        settings=settings,
+        database=database,
+        space_engine=space_engine,
+        task_manager=task_manager,
+        stream=stream,
+        clients=clients,
+        tracer=tracer,
+    )
+
+
+def create_app(settings: Settings | None = None, *, state: AppState | None = None) -> FastAPI:
+    """创建 FastAPI 应用。
+
+    Args:
+        settings: 可选配置（缺省从环境变量加载）。
+        state: 可选注入的 `AppState`（测试用）。
+    """
+    resolved_settings = settings or load_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        runtime = state or await _build_state(resolved_settings)
+        app.state.runtime = runtime
+        try:
+            yield
+        finally:
+            if state is None:
+                await runtime.clients.aclose()
+                await runtime.database.close()
+
     app = FastAPI(
         title="AICoding L4 Application & Knowledge Layer",
         description="Unified Platform for Deep Research, Coding Agent, and Multi-Space RAG",
         version="0.1.0",
+        lifespan=lifespan,
     )
 
-    # 跨域设置
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -28,21 +105,76 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next):
-        # 读取或生成 X-Trace-Id
         trace_id = request.headers.get("X-Trace-Id")
         if not trace_id:
-            trace_id = f"tr_{uuid.uuid4().hex[:12]}"
+            trace_id = _new_trace_id()
         request.state.trace_id = trace_id
-        
         response = await call_next(request)
         response.headers["X-Trace-Id"] = trace_id
         return response
 
+    @app.exception_handler(Exception)
+    async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+        return error_response(
+            500, str(exc), code="internal_error", error_type="internal_error"
+        )
+
     @app.get("/healthz", tags=["System"])
-    async def healthz():
-        """契约健康检查端点"""
+    async def healthz() -> dict[str, Any]:
+        """契约健康检查端点。"""
         return {"status": "ok"}
 
+    @app.get("/v1/system/info", tags=["System"])
+    async def system_info(request: Request) -> dict[str, Any]:
+        """运行时信息：模式、下游地址与配置摘要（不泄漏密钥）。"""
+        runtime: AppState = request.app.state.runtime
+        s = runtime.settings
+        return {
+            "version": "0.1.0",
+            "llm_mode": s.llm_mode,
+            "sandbox_mode": s.sandbox_mode,
+            "search_provider": s.search_provider,
+            "default_model": s.default_model,
+            "gateway_url": s.gateway_url,
+            "agent_url": s.agent_url,
+            "workflow_url": s.workflow_url,
+            "retrieval_top_k": s.retrieval_top_k,
+            "usd_to_rmb_rate": s.usd_to_rmb_rate,
+            "trace_dir": str(s.trace_dir),
+        }
+
+    @app.get("/v1/system/downstream", tags=["System"])
+    async def downstream_health(request: Request) -> dict[str, Any]:
+        """探测 L1/L2/L3 可达性（失败不报错，返回状态字典）。"""
+        runtime: AppState = request.app.state.runtime
+        trace_id = getattr(request.state, "trace_id", None)
+        result: dict[str, Any] = {}
+        checks = {
+            "l1": ("gateway", runtime.clients.l1),
+            "l2": ("agent", runtime.clients.l2),
+            "l3": ("workflow", runtime.clients.l3),
+        }
+        for name, (_, client) in checks.items():
+            if client is None:
+                result[name] = {"status": "mock_or_disabled"}
+                continue
+            try:
+                if name == "l1":
+                    models = await client.models(trace_id=trace_id)
+                    result[name] = {"status": "ok", "models": models}
+                else:
+                    data = await client.health(trace_id=trace_id)
+                    result[name] = {"status": "ok", "detail": data}
+            except Exception as exc:  # noqa: BLE001 - 探测失败按不可达返回
+                result[name] = {"status": "unavailable", "error": str(exc)[:200]}
+        return result
+
+    app.include_router(routes_spaces.router)
+    app.include_router(routes_tasks.router)
+    app.include_router(routes_rag.router)
+    app.include_router(routes_research.router)
+    app.include_router(routes_coding.router)
     return app
+
 
 app = create_app()

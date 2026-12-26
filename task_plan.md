@@ -31,7 +31,7 @@
 - [x] 编写三大应用 Profile 场景化测试用例
 
 ### Phase 3: REST API 暴露与 Vue 3 统一工作台 (Web UI)
-- [ ] 暴露各 Profile 专有端点 (`api/routes_research.py`, `routes_coding.py`, `routes_rag.py`)
+- [x] 暴露各 Profile 专有端点 (`api/routes_research.py`, `routes_coding.py`, `routes_rag.py`)
 - [ ] 构建 Vue 3 + Vite + TailwindCSS 统一前端工作台
 - [ ] 实现统一组件：`EvidenceDrawer.vue` (证据抽屉)、`CostMetrics.vue` (计费看板)、`DiffViewer.vue` (代码审核)
 - [ ] 实现三大应用视图与 SSE 实时进度通信

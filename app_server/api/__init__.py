@@ -1,3 +1,5 @@
-from app_server.api.app import create_app, app
+"""API 层导出。"""
 
-__all__ = ["create_app", "app"]
+from app_server.api.app import create_app
+
+__all__ = ["create_app"]

@@ -12,7 +12,12 @@ from app_server.core.evidence import EvidenceCollector
 from app_server.core.models.task import TaskCreate, TaskRead, TaskStepEvent
 from app_server.core.orchestrator.event_stream import EventStream
 from app_server.core.orchestrator.runtime import Runtime
-from app_server.core.orchestrator.state import TaskContext, assert_transition, utcnow
+from app_server.core.orchestrator.state import (
+    InvalidTransitionError,
+    TaskContext,
+    assert_transition,
+    utcnow,
+)
 from app_server.core.store.db import Database
 from app_server.core.store.repository import Repositories
 from app_server.trace import Tracer, new_trace_id, tracer as global_tracer

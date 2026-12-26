@@ -53,3 +53,9 @@
 - 新增 `tests/test_e2e_profiles.py` 5 项：RAG 多空间隔离问答、Research 快照调研、Coding 修复+沙箱+审批、证据抽查三重重合、Profile 注册；
 - Mock LLM 补齐：`[[SYNTHESIS]]` 报告结构对齐契约、`[[CODING_PATCH]]` 支持指令 `A` 改为 `B` 确定性替换；
 - 阶段报告 `docs/phase-reports/P2.4-三大应用场景化测试.md`；全量 68 passed。
+
+## 2026-12-27 (P3.1 REST API 路由层)
+- `app_server/api/`：`deps.py`（AppState）、`errors.py`（统一错误体）、`routes_spaces.py`、`routes_tasks.py`（同步/异步/SSE/取消）、
+  `routes_rag.py`、`routes_research.py`、`routes_coding.py`（补丁/预览/审批）、`app.py`（lifespan 装配 + Trace 中间件 + 系统端点）；
+- 修复 `TaskManager.resolve_approval` 缺少 `InvalidTransitionError` 导入导致的 500；
+- 测试 `tests/test_api.py` 7 项通过；阶段报告 `docs/phase-reports/P3.1-REST-API路由层.md`。
