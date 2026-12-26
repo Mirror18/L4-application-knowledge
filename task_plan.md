@@ -28,7 +28,7 @@
 - [x] 实现 **Multi-Space RAG Profile** (多空间路由 + 混合检索 + 带引用生成)
 - [x] 实现 **Deep Research Profile** (子问题树分解 + 网页抓取 + 证据交叉验证报告)
 - [x] 实现 **Coding Agent Profile** (代码检索 + Diff 生成 + L2 沙箱执行测试反馈循环)
-- [ ] 编写三大应用 Profile 场景化测试用例
+- [x] 编写三大应用 Profile 场景化测试用例
 
 ### Phase 3: REST API 暴露与 Vue 3 统一工作台 (Web UI)
 - [ ] 暴露各 Profile 专有端点 (`api/routes_research.py`, `routes_coding.py`, `routes_rag.py`)

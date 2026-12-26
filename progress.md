@@ -48,3 +48,8 @@
   `profile.py`（检索→补丁→沙箱反馈重试→落库→审批挂起）；
 - `TaskManager` 新增 `_finalize_waiting_approval()` 与 `resolve_approval()`（approve→completed / reject→cancelled）；
 - 测试 `tests/test_coding_profile.py` 14 项通过；阶段报告 `docs/phase-reports/P2.3-CodingAgent-Profile.md`。
+
+## 2026-12-27 (P2.4 三大应用场景化端到端测试)
+- 新增 `tests/test_e2e_profiles.py` 5 项：RAG 多空间隔离问答、Research 快照调研、Coding 修复+沙箱+审批、证据抽查三重重合、Profile 注册；
+- Mock LLM 补齐：`[[SYNTHESIS]]` 报告结构对齐契约、`[[CODING_PATCH]]` 支持指令 `A` 改为 `B` 确定性替换；
+- 阶段报告 `docs/phase-reports/P2.4-三大应用场景化测试.md`；全量 68 passed。

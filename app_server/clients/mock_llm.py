@@ -54,34 +54,46 @@ class MockLLMClient:
         evidences = self._evidences(prompt)
         if not evidences:
             return "（当前没有可用证据，无法给出有依据的结论。）"
-        lines = ["## 综合分析", ""]
+        lines = ["## 摘要", ""]
+        lines.append(
+            f"围绕主题收集到 {len(evidences)} 条证据，以下为基于证据的分节分析。"
+        )
+        lines.extend(["", "## 分节分析", ""])
         for idx, uri, snippet in evidences[:6]:
             summary = snippet.replace("\n", " ").strip()
             if len(summary) > 120:
                 summary = summary[:120] + "…"
             lines.append(f"- {summary} [{idx}]（来源：{uri}）")
-        lines.append("")
-        lines.append("## 结论")
+        lines.extend(["", "## 结论与建议", ""])
         lines.append(f"以上共引用 {min(len(evidences), 6)} 条证据，均已通过证据池校验。")
         return "\n".join(lines)
 
+    _FIX_RE = re.compile(r"`([^`]+)`\s*改为\s*`([^`]+)`")
+
     def _coding_patch(self, prompt: str) -> str:
-        # 从提示中读取 CURRENT_FILE 段落；若存在 BUG 标记替换之，否则追加说明注释
+        """确定性代码修改：优先按指令中的 `A` 改为 `B` 替换，其次删除 `# BUG` 标记行。"""
         current = ""
         match = re.search(r"CURRENT_FILE:\s*(.*?)(?:\nFILE_END|\Z)", prompt, re.S)
         if match:
             current = match.group(1).strip("\n")
         if not current:
-            return json.dumps({"ops": []}, ensure_ascii=False)
-        if "# BUG" in current:
-            fixed_lines = []
-            for line in current.splitlines():
-                if line.strip().startswith("# BUG"):
-                    continue
-                fixed_lines.append(line)
-            new_content = "\n".join(fixed_lines) + "\n"
-        else:
-            new_content = current.rstrip("\n") + "\n# patched by MockLLM\n"
+            return json.dumps({"new_content": ""}, ensure_ascii=False)
+
+        instruction_match = re.search(r"修改要求[:：]\s*(.*?)(?:\n\n|\Z)", prompt, re.S)
+        instruction = instruction_match.group(1) if instruction_match else ""
+        new_content = current
+        replaced = False
+        for old, new in self._FIX_RE.findall(instruction):
+            if old in new_content:
+                new_content = new_content.replace(old, new)
+                replaced = True
+        if not replaced:
+            lines = [line for line in new_content.splitlines() if not line.strip().startswith("# BUG")]
+            if len(lines) != len(new_content.splitlines()):
+                new_content = "\n".join(lines)
+                replaced = True
+        if not replaced:
+            new_content = new_content.rstrip("\n") + "\n# patched by MockLLM"
         return json.dumps({"new_content": new_content}, ensure_ascii=False)
 
     async def chat(
