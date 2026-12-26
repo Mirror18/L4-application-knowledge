@@ -41,3 +41,10 @@
   `synthesizer.py`（长报告+反幻觉净化）、`profile.py`（规划→逐子问题抓取→交叉验证→报告，子步骤挂 parent_step_id）；
 - 修复 HTML 提取 `<title>` 被 `<head>` 跳过深度吞掉、子步骤 `parent_step_id` 取值为 None 两个 bug；
 - 测试 `tests/test_research_profile.py` 7 项通过；阶段报告 `docs/phase-reports/P2.2-DeepResearch-Profile.md`。
+
+## 2026-12-27 (P2.3 Coding Agent Profile)
+- `app_server/apps/coding/`：`diff_utils.py`（unified diff 生成/解析/应用 + 安全写文件）、
+  `sandbox_runner.py`（本地子进程沙箱命令白名单 + L2 沙箱委托）、`patcher.py`（LLM 生成补丁）、
+  `profile.py`（检索→补丁→沙箱反馈重试→落库→审批挂起）；
+- `TaskManager` 新增 `_finalize_waiting_approval()` 与 `resolve_approval()`（approve→completed / reject→cancelled）；
+- 测试 `tests/test_coding_profile.py` 14 项通过；阶段报告 `docs/phase-reports/P2.3-CodingAgent-Profile.md`。

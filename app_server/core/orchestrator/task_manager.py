@@ -158,6 +158,19 @@ class TaskManager:
             return await self.get_task(task_id)
 
         latency_ms = int((time.perf_counter() - started) * 1000)
+        if context.status == "waiting_approval":
+            await self._finalize_waiting_approval(task_id, context, result, latency_ms)
+            final = await self.get_task(task_id)
+            self.stream.publish(task_id, "task", {"status": "waiting_approval"})
+            self.tracer.record_event(
+                trace_id=task.trace_id,
+                name="task_waiting_approval",
+                kind="approval",
+                latency_ms=latency_ms,
+                attrs={"task_id": task_id, "app_type": task.app_type},
+            )
+            return final
+
         await self._finalize_success(task_id, context, result, latency_ms)
         final = await self.get_task(task_id)
         self.stream.close(
@@ -188,6 +201,89 @@ class TaskManager:
     async def _set_status(self, task_id: str, status: str, **fields: Any) -> None:
         async with self.database.session() as session:
             await Repositories(session).tasks.update(task_id, status=status, **fields)
+
+    async def _finalize_waiting_approval(
+        self,
+        task_id: str,
+        context: TaskContext,
+        result: ProfileResult,
+        latency_ms: int,
+    ) -> None:
+        """任务挂起等待人工审批：写产出与用量，但状态保留 waiting_approval。"""
+        await context.evidence.persist()
+        citations = list(result.citations)
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            if citations:
+                await repos.tasks.add_citations(task_id=task_id, citations=citations)
+            await repos.tasks.update(
+                task_id,
+                status="waiting_approval",
+                output_result=result.output_result,
+                total_tokens=context.total_tokens,
+                input_tokens=context.input_tokens,
+                output_tokens=context.output_tokens,
+                total_cost_usd=context.total_cost_usd,
+                latency_ms=latency_ms,
+            )
+
+    async def resolve_approval(
+        self,
+        task_id: str,
+        *,
+        decision: str,
+        comment: str | None = None,
+        patch_ids: list[str] | None = None,
+    ) -> TaskRead:
+        """人工审批：approve → 任务 completed；reject → 任务 cancelled。"""
+        if decision not in {"approve", "reject"}:
+            raise ValueError("decision 必须是 approve 或 reject")
+        task = await self.get_task(task_id)
+        if task.status != "waiting_approval":
+            raise InvalidTransitionError(
+                f"任务 {task_id} 当前状态为 {task.status}，无法提交审批"
+            )
+        review_status = "approved" if decision == "approve" else "rejected"
+        final_status = "completed" if decision == "approve" else "cancelled"
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            patches = await repos.tasks.list_patches(task_id)
+            for patch in patches:
+                if patch_ids and patch.id not in patch_ids:
+                    continue
+                await repos.tasks.update_patch(
+                    patch.id,
+                    review_status=review_status,
+                    reviewer_comment=comment,
+                )
+            await repos.tasks.update(
+                task_id,
+                status=final_status,
+                completed_at=utcnow(),
+            )
+        self.stream.publish(
+            task_id,
+            "approval_result",
+            {"decision": decision, "review_status": review_status, "status": final_status},
+        )
+        self.stream.close(
+            task_id,
+            event="done",
+            data={"status": final_status, "decision": decision},
+        )
+        self.tracer.record_event(
+            trace_id=task.trace_id,
+            name="coding_patch_reviewed",
+            kind="approval",
+            status="ok" if decision == "approve" else "error",
+            attrs={
+                "task_id": task_id,
+                "decision": decision,
+                "review_status": review_status,
+                "comment": comment,
+            },
+        )
+        return await self.get_task(task_id)
 
     async def _finalize_success(
         self,
