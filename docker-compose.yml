@@ -1,0 +1,46 @@
+# L4 应用与知识层 · 单机一键部署
+#
+#   docker compose up -d --build
+#   curl http://localhost:8400/healthz
+#   浏览器打开 http://localhost:8080
+#
+# 环境变量（.env 或 shell 注入）：
+#   AICODING_GATEWAY_URL / AICODING_GATEWAY_KEY / AICODING_AGENT_URL / AICODING_WORKFLOW_URL
+#   AICODING_LLM_MODE=mock 时无需 L1 即可离线演示
+
+services:
+  l4:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aicoding-l4:0.1.0
+    container_name: aicoding-l4
+    ports:
+      - "8400:8400"   # FastAPI REST + SSE
+      - "8080:8080"   # Vue 3 工作台 (Nginx)
+    environment:
+      # ---- 下层服务契约（默认指向宿主机上的 L1/L2/L3）
+      AICODING_GATEWAY_URL: ${AICODING_GATEWAY_URL:-http://host.docker.internal:8100/v1}
+      AICODING_GATEWAY_KEY: ${AICODING_GATEWAY_KEY:-default_key}
+      AICODING_AGENT_URL: ${AICODING_AGENT_URL:-http://host.docker.internal:8200}
+      AICODING_WORKFLOW_URL: ${AICODING_WORKFLOW_URL:-http://host.docker.internal:8300}
+      AICODING_DEFAULT_MODEL: ${AICODING_DEFAULT_MODEL:-qwen3-0.6b}
+      # ---- 运行模式：离线演示用 mock + local；接真实 L1 时改为 l1
+      AICODING_LLM_MODE: ${AICODING_LLM_MODE:-mock}
+      AICODING_SEARCH_PROVIDER: ${AICODING_SEARCH_PROVIDER:-local}
+      AICODING_SANDBOX_MODE: ${AICODING_SANDBOX_MODE:-local}
+      # ---- 存储与 Trace
+      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////data/l4_app.db}
+      AICODING_DATA_DIR: /data
+      AICODING_TRACE_DIR: /traces
+      AICODING_RETRIEVAL_TOP_K: ${AICODING_RETRIEVAL_TOP_K:-6}
+    volumes:
+      - l4_data:/data
+      - l4_traces:/traces
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  l4_data:
+  l4_traces:

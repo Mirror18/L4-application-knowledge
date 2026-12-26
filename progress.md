@@ -67,3 +67,10 @@
   `Verifier._claim_for` 按行取论断避免 URI 句点截断；
 - Playwright 真实浏览器验证 4 个场景（首页/RAG+抽屉/Research/Coding+审批）无 console error；`npm run build` 通过；
 - 阶段报告 `docs/phase-reports/P3.2-Vue3统一工作台.md`。
+
+## 2026-12-27 (P4.1 容器化构建与部署配置)
+- 新增 `Dockerfile`（Node 构建前端 → Python 运行时 + Nginx + supervisord，单容器双端口 8400/8080）、
+  `docker-compose.yml`（卷/环境变量/host-gateway）、`deploy/nginx*.conf`（SSE 不缓冲 + /v1 反代）、`deploy/supervisord.conf`、`.dockerignore`；
+- 新增教程 `docs/tutorials/quickstart-local.md` 与 `docs/tutorials/deploy-to-tencent-cloud.md`；
+- 验证：`docker build` 成功；容器 healthy；8400/8080 与同源反代 200；容器内 `/traces/trace.jsonl` 落盘；
+- 环境差异：本机 docker 无 compose 插件，用等价 `docker run` 验证并写入文档。
