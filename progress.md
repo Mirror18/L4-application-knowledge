@@ -87,3 +87,11 @@
   6 张截图 `docs/demo/screenshots/`、录屏脚本 `docs/demo/record_demo.mjs`、章节说明 `docs/demo/README.md`；
 - 未完成项：腾讯云公网部署（本机无云凭据/SSH 密钥，脚本已就绪待执行）；
 - 阶段报告 `docs/phase-reports/P4.3-部署与演示材料.md`。
+
+## 2026-12-27 (P5 文档收口与验收报告)
+- 补齐 Diátaxis 四象限文档：Reference `rest-api.md` / `sse-protocol.md` / `env-variables.md`，
+  Explanation `hallucination-and-citation.md` / `multi-space-retrieval.md` / `trace-and-cost-topology.md`，
+  How-to `create-custom-space.md` / `connect-git-repo.md` / `configure-search-engine.md` / `approve-code-changes.md`；
+- 重写 `docs/README.md` 四象限索引（含阶段报告/评测/演示入口）；
+- 新增验收报告 `docs/project_report.md`（BOUNDARY 逐项核对、测试统计、评测结果、关键验证现场、未完成项）；
+- 更新 `task_plan.md` 完成情况汇总；全量 75 passed。
