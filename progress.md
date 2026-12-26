@@ -80,3 +80,10 @@
 - Mock 模式 15/15（1.2s，2553 tokens，31 引用）；真实 L1（qwen3-0.6b）15/15（232s，11659 tokens，21 引用全部三重校验可追溯）；
 - 修复：coding 用例空间路径与工作目录不一致、l1 模式未读环境变量 Key；
 - 报告落盘 `docs/eval/{,l1/}eval-report.{json,md}`；阶段报告 `docs/phase-reports/P4.2-端到端场景评测.md`。
+
+## 2026-12-27 (P4.3 部署脚本与演示材料)
+- 新增 `scripts/deploy_tencent_cloud.sh`（CVM 一键部署，compose 优先回退 docker run）、`scripts/smoke.sh`（8 步端到端冒烟，实测全通过）；
+- 录制 3 分钟演示视频 `docs/demo/l4-demo.mp4`（2 分 50 秒，1440×900 H.264，Playwright 真实浏览器 + 章节标题卡），
+  6 张截图 `docs/demo/screenshots/`、录屏脚本 `docs/demo/record_demo.mjs`、章节说明 `docs/demo/README.md`；
+- 未完成项：腾讯云公网部署（本机无云凭据/SSH 密钥，脚本已就绪待执行）；
+- 阶段报告 `docs/phase-reports/P4.3-部署与演示材料.md`。
