@@ -74,3 +74,9 @@
 - 新增教程 `docs/tutorials/quickstart-local.md` 与 `docs/tutorials/deploy-to-tencent-cloud.md`；
 - 验证：`docker build` 成功；容器 healthy；8400/8080 与同源反代 200；容器内 `/traces/trace.jsonl` 落盘；
 - 环境差异：本机 docker 无 compose 插件，用等价 `docker run` 验证并写入文档。
+
+## 2026-12-27 (P4.2 端到端场景评测)
+- 新增 `scripts/eval_e2e.py`（15 条用例：rag 5 / research 4 / coding 3 / anti_hallucination 3）+ `docs/eval/README.md`；
+- Mock 模式 15/15（1.2s，2553 tokens，31 引用）；真实 L1（qwen3-0.6b）15/15（232s，11659 tokens，21 引用全部三重校验可追溯）；
+- 修复：coding 用例空间路径与工作目录不一致、l1 模式未读环境变量 Key；
+- 报告落盘 `docs/eval/{,l1/}eval-report.{json,md}`；阶段报告 `docs/phase-reports/P4.2-端到端场景评测.md`。

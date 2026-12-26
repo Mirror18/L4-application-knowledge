@@ -1,0 +1,637 @@
+{
+  "mode": "l1",
+  "total_cases": 15,
+  "passed_cases": 15,
+  "pass_rate": 1.0,
+  "duration_ms": 232385,
+  "categories": {
+    "rag": {
+      "total": 5,
+      "passed": 5
+    },
+    "research": {
+      "total": 4,
+      "passed": 4
+    },
+    "coding": {
+      "total": 3,
+      "passed": 3
+    },
+    "anti_hallucination": {
+      "total": 3,
+      "passed": 3
+    }
+  },
+  "cases": [
+    {
+      "case_id": "rag-01",
+      "category": "rag",
+      "title": "密码重置流程",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "answer_contains_keyword",
+          "ok": true,
+          "detail": "根据证据[1]，重置密码的步骤如下：在设置页面点击「重置密码」，系统会发送验证邮件。  \n\n[1] (docs/faq.md) # 常见问题 如何重置密码？在设置页面点击「重置密码」，系统会发送验证邮件。"
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "citation_has_index_badge",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "source_uri_matches",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 6055,
+      "total_tokens": 367,
+      "citation_count": 1,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "rag-02",
+      "category": "rag",
+      "title": "数据导出方式",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "answer_contains_keyword",
+          "ok": true,
+          "detail": "[1] (docs/faq.md) 如何导出数据？在数据面板右上角点击「导出 CSV」。  \n\n知识库中未找到相关依据。"
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "citation_has_index_badge",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 5191,
+      "total_tokens": 403,
+      "citation_count": 1,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "rag-03",
+      "category": "rag",
+      "title": "计费标准",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "answer_contains_keyword",
+          "ok": true,
+          "detail": "基础版每月费用为99元，包含10万Token，超出部分按0.01元/千Token计费。[1]"
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "citation_has_index_badge",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 5385,
+      "total_tokens": 410,
+      "citation_count": 1,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "rag-04",
+      "category": "rag",
+      "title": "私有制度隔离",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "answer_contains_keyword",
+          "ok": true,
+          "detail": "年假有10天。[1] (docs/leave.md) # 请假制度 员工每年享有 10 天带薪年假，需提前 3 天在 OA 提交申请。"
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "citation_has_index_badge",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "tenant_isolation",
+          "ok": true,
+          "detail": "{'docs/leave.md'}"
+        }
+      ],
+      "detail": "",
+      "latency_ms": 5293,
+      "total_tokens": 337,
+      "citation_count": 1,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "rag-05",
+      "category": "rag",
+      "title": "无证据安全降级",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "graceful_no_evidence",
+          "ok": true,
+          "detail": "知识库中未找到相关依据，无法回答该问题。"
+        },
+        {
+          "name": "no_fabricated_citations",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 19,
+      "total_tokens": 0,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "res-01",
+      "category": "research",
+      "title": "RAG 技术调研",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "report_has_摘要",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "report_has_结论",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "all_citations_are_web_url",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_planning_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_retrieval_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_verification_step",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 41578,
+      "total_tokens": 2061,
+      "citation_count": 5,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "res-02",
+      "category": "research",
+      "title": "混合检索调研",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "report_has_摘要",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "all_citations_are_web_url",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_planning_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_retrieval_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_verification_step",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 50228,
+      "total_tokens": 2299,
+      "citation_count": 4,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "res-03",
+      "category": "research",
+      "title": "证据溯源调研",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "report_has_摘要",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "all_citations_are_web_url",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_planning_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_retrieval_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_verification_step",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 41713,
+      "total_tokens": 2034,
+      "citation_count": 4,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "res-04",
+      "category": "research",
+      "title": "切片策略调研",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_completed",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "report_has_摘要",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "all_citations_are_web_url",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_traceable_in_db",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_planning_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_retrieval_step",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "has_verification_step",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 49784,
+      "total_tokens": 2301,
+      "citation_count": 3,
+      "evidence_ok": true
+    },
+    {
+      "case_id": "code-01",
+      "category": "coding",
+      "title": "修复折扣计算",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_waiting_approval",
+          "ok": true,
+          "detail": "waiting_approval"
+        },
+        {
+          "name": "patch_created",
+          "ok": true,
+          "detail": "1"
+        },
+        {
+          "name": "sandbox_passed",
+          "ok": true,
+          "detail": "passed"
+        },
+        {
+          "name": "diff_contains_removed_line",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "approval_completes",
+          "ok": true,
+          "detail": "completed"
+        },
+        {
+          "name": "patch_marked_approved",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 7871,
+      "total_tokens": 395,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "code-02",
+      "category": "coding",
+      "title": "修复加法 bug",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_waiting_approval",
+          "ok": true,
+          "detail": "waiting_approval"
+        },
+        {
+          "name": "patch_created",
+          "ok": true,
+          "detail": "1"
+        },
+        {
+          "name": "sandbox_passed",
+          "ok": true,
+          "detail": "passed"
+        },
+        {
+          "name": "diff_contains_removed_line",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "approval_completes",
+          "ok": true,
+          "detail": "completed"
+        },
+        {
+          "name": "patch_marked_approved",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 8324,
+      "total_tokens": 396,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "code-03",
+      "category": "coding",
+      "title": "修复取最大值",
+      "passed": true,
+      "checks": [
+        {
+          "name": "task_waiting_approval",
+          "ok": true,
+          "detail": "waiting_approval"
+        },
+        {
+          "name": "patch_created",
+          "ok": true,
+          "detail": "1"
+        },
+        {
+          "name": "sandbox_passed",
+          "ok": true,
+          "detail": "passed"
+        },
+        {
+          "name": "diff_contains_removed_line",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "approval_completes",
+          "ok": true,
+          "detail": "completed"
+        },
+        {
+          "name": "patch_marked_approved",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 6602,
+      "total_tokens": 349,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "ah-01",
+      "category": "anti_hallucination",
+      "title": "编造引用编号识别",
+      "passed": true,
+      "checks": [
+        {
+          "name": "detects_unverified_index",
+          "ok": true,
+          "detail": "[9]"
+        },
+        {
+          "name": "valid_index_kept",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "sanitized_placeholder",
+          "ok": true,
+          "detail": "真实结论 [1]，编造结论 [未验证]。"
+        }
+      ],
+      "detail": "",
+      "latency_ms": 0,
+      "total_tokens": 0,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "ah-02",
+      "category": "anti_hallucination",
+      "title": "越界代码行号识别",
+      "passed": true,
+      "checks": [
+        {
+          "name": "detects_out_of_range",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "accepts_valid_range",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 0,
+      "total_tokens": 0,
+      "citation_count": 0,
+      "evidence_ok": false
+    },
+    {
+      "case_id": "ah-03",
+      "category": "anti_hallucination",
+      "title": "端到端证据原文一致性抽查",
+      "passed": true,
+      "checks": [
+        {
+          "name": "has_citations",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "evidence_snippet_equals_chunk_content",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "detail": "",
+      "latency_ms": 4204,
+      "total_tokens": 307,
+      "citation_count": 1,
+      "evidence_ok": true
+    }
+  ]
+}
