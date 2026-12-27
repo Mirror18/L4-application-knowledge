@@ -73,6 +73,13 @@ API 路由 (app_server/api/)
 2. **异常处理原则**：
    - 外部网络异常（如 L1 超时或网络不可达）封装为 `GatewayUnavailableError` 并触发指数退避重试（最多 3 次）；
    - 严禁裸 `except Exception: pass`；所有被捕获的错误必须记录到对应任务的 `TaskStep` 中供前端展示。
+3. **禁止静默兜底（降级必须显性）**：
+   - 任何进入降级/兜底分支的地方（L1 能力缺失、超时、模型返回异常、使用配置默认值或本地估算替代远程能力）都**不得静默**，必须同时：
+     a. 用 `logging.getLogger(__name__).warning(...)` 输出结构化日志，字段至少含 `event="degrade"`、`component`、`reason`、`fallback`、`trace_id`（有任务时带 `task_id`）；
+     b. 写一条 Trace 事件：`tracer.trace(..., kind="tool", name="degrade.<component>", status="degraded", attrs={reason, fallback})`；
+     c. 在返回结构/步骤 `output_payload`/任务 `extras` 里带 `degraded: [{component, reason, fallback}]`，前端可见。
+   - 同一降级原因在同一进程**首次触发打 INFO 一次性日志**，后续降 DEBUG，避免刷屏；
+   - 不允许用 `try/except: pass` 或默认值悄悄吃掉能力缺失；不可兜底的场景（如生产环境的 embedding）应直接报错，需显式配置（如 `AICODING_ALLOW_HASH_FALLBACK=true`）才允许回退。
 
 ---
 
