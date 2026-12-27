@@ -25,10 +25,10 @@
 
 | 层级 | 目标 | 文件 |
 |---|---|---|
-| 单元测试 | 配置校验（PG URL、256 维）、ID 前缀、切片/tokenize/哈希向量数学、证据收集/校验器、纯工具函数 | `test_config.py`、`test_store.py`（纯函数部分）、`test_spaces.py`（纯函数部分）、`test_evidence.py`、`test_coding_profile.py`（diff 工具部分） |
-| 集成测试 | `l4_test` 仓储 CRUD、pgvector 入库+SQL 检索、空间隔离/增量重建、TaskManager/EventStream、REST API、L1/L2/L3 客户端重试与 Trace | `test_store.py`、`test_spaces.py`、`test_orchestrator.py`、`test_api.py`、`test_clients_phase0.py`、`test_rag_profile.py`、`test_research_profile.py`、`test_coding_profile.py` |
-| 端到端场景（e2e） | 三大应用 Profile 全链路：空间路由→检索→证据→引用→反幻觉、Research 快照/抓取、Coding Diff/沙箱/审批 | `test_e2e_profiles.py`（`pytestmark = pytest.mark.e2e`） |
-| 健康检查 | 最小 app 装配 `/healthz` 与 Trace 头 | `test_health.py` |
+| 单元测试 | 配置校验（PG URL、256 维）、ID 前缀、切片/tokenize/哈希向量数学、证据收集/校验器、纯工具函数 | `unit/test_config.py`、`integration/test_store.py`（纯函数部分）、`integration/test_spaces.py`（纯函数部分）、`integration/test_evidence.py`、`integration/test_coding_profile.py`（diff 工具部分） |
+| 集成测试 | `l4_test` 仓储 CRUD、pgvector 入库+SQL 检索、空间隔离/增量重建、TaskManager/EventStream、REST API、L1/L2/L3 客户端重试与 Trace | `integration/test_store.py`、`integration/test_spaces.py`、`integration/test_orchestrator.py`、`integration/test_api.py`、`unit/test_clients_phase0.py`、`integration/test_rag_profile.py`、`integration/test_research_profile.py`、`integration/test_coding_profile.py` |
+| 端到端场景（e2e） | 三大应用 Profile 全链路：空间路由→检索→证据→引用→反幻觉、Research 快照/抓取、Coding Diff/沙箱/审批 | `e2e/test_e2e_profiles.py`（`pytestmark = pytest.mark.e2e`） |
+| 健康检查 | 最小 app 装配 `/healthz` 与 Trace 头 | `unit/test_health.py` |
 
 `pyproject.toml` 的 `[tool.pytest.ini_options]` 注册 `unit` / `integration` / `e2e` 标记并设 `asyncio_mode = "auto"`。
 
@@ -36,39 +36,29 @@
 
 ```text
 L4-application-knowledge/
-├── migrations/V1__init_schema.sql     # 测试 schema l4_test 的 DDL 来源（含 pgvector vector(256) + HNSW）
+├── migrations/V1__init_schema.sql     # 测试 schema l4_test（含 pgvector vector(256) + HNSW）
 └── tests/
-    ├── conftest.py                    # 测试库常量、l4_test 重建/清理/session 删除、create_test_database() 工厂
-    ├── fakes.py                       # FakeOrchestrator、ContentSandbox、ops_content_check 等外部依赖替身
-    ├── test_config.py                 # .env 兜底、PG URL 校验、embedding_dim=256、层专属环境变量覆盖
-    ├── test_health.py                 # /healthz 与 X-Trace-Id 响应头
-    ├── test_clients_phase0.py         # 配置读取、L1/L2/L3 客户端重试/不重试/费用头/Trace 契约、mock 模式
-    ├── test_store.py                  # PG 初始化/扩展/连接、空间/资产/切片/证据/任务/步骤/引用/补丁/会话 CRUD
-    ├── test_spaces.py                 # 切片边界、tokenize、哈希向量、pgvector 混合检索、代码/目录入库、空间隔离
-    ├── test_evidence.py               # 证据固定编号/不可覆盖、上下文渲染、引用校验/代码行号/净化、持久化幂等
-    ├── test_orchestrator.py           # TaskManager 步骤/引用/指标/失败终态、EventStream 回放与订阅、过滤/Profile 注册
-    ├── test_rag_profile.py            # 空间路由、RAG 端到端、伪造引用、无证据降级、自动路由
-    ├── test_research_profile.py       # HTML 提取/结果解析、本地/DDG 搜索、网页快照沉淀、伪造引用净化、无证据降级
-    ├── test_coding_profile.py         # unified diff 生成/解析/应用/路径逃逸防护、补丁重试、沙箱、审批、workdir 边界
-    ├── test_api.py                    # REST/SSE：系统接口、空间上传/挂载/检索/删除、RAG/Research/Coding、任务同步/异步/取消
-    └── test_e2e_profiles.py           # 三大 Profile 端到端场景、证据可追溯性、Profile 注册
+    ├── __init__.py
+    ├── conftest.py                    # l4_test 建表/清理/session 删除；create_test_database()
+    ├── fakes.py                       # FakeOrchestrator、ContentSandbox、ops_content_check
+    ├── unit/                          # 无 DB：配置、健康检查、客户端/Trace 工具
+    │   ├── test_config.py
+    │   ├── test_health.py
+    │   └── test_clients_phase0.py
+    ├── integration/                   # PG+pgvector 仓储/检索、证据、编排、Profile、REST API
+    │   ├── test_store.py
+    │   ├── test_evidence.py
+    │   ├── test_spaces.py
+    │   ├── test_orchestrator.py
+    │   ├── test_rag_profile.py
+    │   ├── test_research_profile.py
+    │   ├── test_coding_profile.py
+    │   └── test_api.py
+    └── e2e/                           # 三大 Profile 端到端场景与证据可追溯性
+        └── test_e2e_profiles.py
 ```
 
-### 关键夹具与隔离
-
-- `tests/conftest.py`
-  - `TEST_DATABASE_URL`（默认 `postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding`）、`TEST_SCHEMA=l4_test`；
-  - session autouse：读取 `migrations/V1__init_schema.sql` 替换 schema 前缀执行建表，结束 `DROP SCHEMA l4_test CASCADE`；
-  - 用例 autouse：`TRUNCATE` 10 张表 `RESTART IDENTITY CASCADE`；
-  - `create_test_database()`：返回绑定 `l4_test` schema 的 `Database`；测试显式 `await db.init()` 验证迁移到位并 `close()`；
-  - 测试进程设置 `AICODING_L4_DATABASE_URL` / `AICODING_L4_DB_SCHEMA` 指向测试库，清除 MQ 环境变量，避免误连真实 RabbitMQ。
-- `tests/fakes.py`
-  - `FakeOrchestrator`：模拟 L3 编排回调（execute/finalize）；
-  - `ContentSandbox`：模拟 Coding 测试执行结果，可返回通过/失败用于补丁重试路径。
-- 测试内的脚本化 LLM：`RagProfile`/`ResearchProfile`/`CodingProfile` 测试各自定义 `ScriptedLLM`/`PatchLLM`，
-  按 prompt 标记返回结构化内容，并记录调用次数以断言调用顺序与重试。
-- API 测试：`TestClient` + 自定义 `Settings`（`chunk_size`、`embedding_dim=256`、`retrieval_top_k` 等）+ 临时
-  `data_dir`/`trace_dir`；异步生命周期内真实创建 `Database`/`SpaceEngine`/`TaskManager`。
+> 目录按 `unit/`、`integration/`、`e2e/` 分层组织；公共夹具在 `tests/conftest.py`，替身在 `tests/stubs/` / `tests/fakes.py`，辅助脚本在 `tests/helpers/`。pytest 从 `tests/` 递归收集。
 
 ## 4. 覆盖重点
 
@@ -81,7 +71,7 @@ L4-application-knowledge/
 
 ## 5. 扩展规范
 
-- 向量/检索改动：必须在 `test_spaces.py` 增加真实 SQL 检索断言，并检查 `vector(256)` 维度与评分方向；
-- 新业务表/列：通过 `migrations/V*.sql` 演进，同时更新 `conftest.py` 表清单与 `test_store.py`；
-- 新 Profile/新工具：先写纯逻辑单测（解析/校验/安全边界），再写假 LLM 的 Profile 端到端用例，最后补 `test_e2e_profiles.py`；
+- 向量/检索改动：必须在 `integration/test_spaces.py` 增加真实 SQL 检索断言，并检查 `vector(256)` 维度与评分方向；
+- 新业务表/列：通过 `migrations/V*.sql` 演进，同时更新 `conftest.py` 表清单与 `integration/test_store.py`；
+- 新 Profile/新工具：先写纯逻辑单测（解析/校验/安全边界），再写假 LLM 的 Profile 端到端用例，最后补 `e2e/test_e2e_profiles.py`；
 - 涉及外部服务一律注入 fake/`httpx.MockTransport`，不得在默认测试中访问真实 L1/L2/L3/网络。

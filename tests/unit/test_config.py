@@ -10,7 +10,7 @@ from app_server.config import Settings, _dotenv_values, load_settings
 
 
 def test_dotenv_file_provides_local_fallback() -> None:
-    env_file = Path(__file__).resolve().parents[1] / ".env"
+    env_file = Path(__file__).resolve().parents[2] / ".env"
     assert env_file.is_file()
     values = _dotenv_values()
     assert values["AICODING_L4_DATABASE_URL"].startswith("postgresql+asyncpg://")
