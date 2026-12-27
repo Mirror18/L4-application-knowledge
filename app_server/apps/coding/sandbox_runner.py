@@ -49,11 +49,21 @@ def _extract_json(text: str) -> dict[str, Any] | None:
 
 
 class L2Sandbox:
-    """通过 L2 Agent 运行时 + `test_runner` MCP 工具执行测试。"""
+    """通过 L2 Agent 运行时 + 可配置 MCP 测试工具执行测试。"""
 
-    def __init__(self, client: L2AgentClient, *, model: str | None = None) -> None:
+    def __init__(
+        self,
+        client: L2AgentClient,
+        *,
+        model: str | None = None,
+        tool: str = "test_runner.run_tests",
+    ) -> None:
         self.client = client
         self.model = model
+        if "." in tool:
+            self.server, self.tool_name = tool.split(".", 1)
+        else:
+            self.server, self.tool_name = "", tool
 
     async def run_tests(
         self,
@@ -64,8 +74,9 @@ class L2Sandbox:
         parent_span_id: str | None = None,
     ) -> SandboxResult:
         cmd = " ".join(command or ["pytest", "-q"])
+        full_tool = f"{self.server}.{self.tool_name}" if self.server else self.tool_name
         task = (
-            "请调用工具 test_runner.run_tests 执行测试，参数："
+            f"请调用工具 {full_tool} 执行测试，参数："
             f'{{"workdir": "{Path(workdir).resolve()}", "command": "{cmd}", "timeout_s": 120}}。'
             " 拿到工具结果后原样复述工具返回的 JSON，不要改写。"
         )
@@ -73,7 +84,7 @@ class L2Sandbox:
             data = await self.client.run_task(
                 task,
                 model=self.model,
-                tools_allow=["test_runner.run_tests"],
+                tools_allow=[full_tool],
                 max_turns=4,
                 trace_id=trace_id,
                 parent_span_id=parent_span_id,
@@ -89,14 +100,15 @@ class L2Sandbox:
         tool_calls = [tc for tc in (data.get("tool_calls") or []) if isinstance(tc, dict)]
         matched = [
             tc for tc in tool_calls
-            if tc.get("tool") == "run_tests" or tc.get("server") == "test_runner"
+            if (self.tool_name and tc.get("tool") == self.tool_name)
+            or (self.server and tc.get("server") == self.server)
         ]
         if not matched:
             return SandboxResult(
                 status="skipped",
                 output=(
-                    "L2 未调用 test_runner.run_tests 工具（tool_calls 为空或未匹配），"
-                    "无法判定测试结果；请确认 L2 已启用 test_runner MCP Server 且模型支持工具调用。"
+                    f"L2 未调用 {full_tool} 工具（tool_calls 为空或未匹配），"
+                    "无法判定测试结果；请确认 L2 已启用该 MCP Server 且模型支持工具调用。"
                 ),
                 command=cmd,
             )
@@ -145,9 +157,9 @@ class _MissingSandbox:
 
 
 def build_sandbox(settings: Settings, *, l2_client: L2AgentClient | None = None):
-    """创建沙箱实现：统一走 L2（测试执行能力由 L2 提供）。"""
+    """创建沙箱实现：统一走 L2（测试执行能力由 L2 提供，工具名可配置）。"""
     if l2_client is not None:
-        return L2Sandbox(l2_client, model=settings.default_model)
+        return L2Sandbox(l2_client, model=settings.default_model, tool=settings.sandbox_tool)
     return _MissingSandbox()
 
 

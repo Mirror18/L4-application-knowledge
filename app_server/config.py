@@ -87,7 +87,7 @@ class Settings(BaseModel):
 
     # 下层服务调用契约 (Integration Contract)
     gateway_url: str = Field(default="http://127.0.0.1:8100/v1")
-    gateway_key: str = Field(default="default_key")
+    gateway_key: str = Field(default="")
     agent_url: str = Field(default="http://127.0.0.1:8200")
     workflow_url: str = Field(default="http://127.0.0.1:8300")
     l4_callback_url: str = Field(default="http://127.0.0.1:8400")
@@ -102,6 +102,14 @@ class Settings(BaseModel):
     llm_mode: Literal["l1", "mock"] = Field(default="l1")
     sandbox_mode: Literal["l2"] = Field(default="l2")
     search_provider: Literal["auto", "local", "duckduckgo"] = Field(default="auto")
+    # 任务编排模式：l3 = 委托 L3 工作流编排（全链路默认）；
+    # local = L4 进程内轻量编排，脱离 L3 也可独立运行
+    orchestrator_mode: Literal["l3", "local"] = Field(default="l3")
+    # L3 适配器注册的工作流 ID（可覆盖以隔离多套 L4 实例）
+    workflow_direct_id: str = Field(default="wf_l4_task")
+    workflow_approval_id: str = Field(default="wf_l4_task_approval")
+    # L2 测试沙箱 MCP 工具名（server.tool 格式）
+    sandbox_tool: str = Field(default="test_runner.run_tests")
 
     # 本地计费折算（与 L1 网关价格表保持一致；本地模型默认 0）
     price_input_per_1m_usd: float = Field(default=0.0)
@@ -163,7 +171,7 @@ def load_settings() -> Settings:
         db_schema=_env("AICODING_L4_DB_SCHEMA", "l4"),
         data_dir=Path(_env("AICODING_DATA_DIR", "./data")),
         gateway_url=_env("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1").rstrip("/"),
-        gateway_key=_env("AICODING_GATEWAY_KEY", "default_key"),
+        gateway_key=_env("AICODING_GATEWAY_KEY", ""),
         agent_url=_env("AICODING_AGENT_URL", "http://127.0.0.1:8200").rstrip("/"),
         workflow_url=_env("AICODING_WORKFLOW_URL", "http://127.0.0.1:8300").rstrip("/"),
         l4_callback_url=_env("AICODING_L4_CALLBACK_URL", "http://127.0.0.1:8400").rstrip("/"),
@@ -174,6 +182,10 @@ def load_settings() -> Settings:
         llm_mode=_env("AICODING_LLM_MODE", "l1"),  # type: ignore[arg-type]
         sandbox_mode=_env("AICODING_SANDBOX_MODE", "l2"),  # type: ignore[arg-type]
         search_provider=_env("AICODING_SEARCH_PROVIDER", "auto"),  # type: ignore[arg-type]
+        orchestrator_mode=_env("AICODING_ORCHESTRATOR_MODE", "l3"),  # type: ignore[arg-type]
+        workflow_direct_id=_env("AICODING_L4_WORKFLOW_DIRECT", "wf_l4_task"),
+        workflow_approval_id=_env("AICODING_L4_WORKFLOW_APPROVAL", "wf_l4_task_approval"),
+        sandbox_tool=_env("AICODING_SANDBOX_TOOL", "test_runner.run_tests"),
         price_input_per_1m_usd=_env_float("AICODING_PRICE_INPUT_PER_1M_USD", 0.0),
         price_output_per_1m_usd=_env_float("AICODING_PRICE_OUTPUT_PER_1M_USD", 0.0),
         usd_to_rmb_rate=_env_float("AICODING_USD_TO_RMB_RATE", 7.2),

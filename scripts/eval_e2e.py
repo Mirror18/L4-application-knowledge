@@ -111,7 +111,7 @@ def _settings(mode: str, tmp_dir: Path, **overrides) -> Settings:
     base = dict(
         llm_mode="mock" if mode == "mock" else "l1",
         gateway_url=os.getenv("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1"),
-        gateway_key=os.getenv("AICODING_GATEWAY_KEY", "default_key"),
+        gateway_key=os.getenv("AICODING_GATEWAY_KEY", ""),
         default_model=os.getenv("AICODING_DEFAULT_MODEL", "qwen3-0.6b"),
         search_provider="local",
         database_url=__import__("os").environ.get(

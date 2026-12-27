@@ -20,9 +20,10 @@ services:
     environment:
       # ---- 下层服务契约（默认指向宿主机上的 L1/L2/L3）
       AICODING_GATEWAY_URL: ${AICODING_GATEWAY_URL:-http://host.docker.internal:8100/v1}
-      AICODING_GATEWAY_KEY: ${AICODING_GATEWAY_KEY:-default_key}
+      AICODING_GATEWAY_KEY: ${AICODING_GATEWAY_KEY:-}
       AICODING_AGENT_URL: ${AICODING_AGENT_URL:-http://host.docker.internal:8200}
       AICODING_WORKFLOW_URL: ${AICODING_WORKFLOW_URL:-http://host.docker.internal:8300}
+      AICODING_ORCHESTRATOR_MODE: ${AICODING_ORCHESTRATOR_MODE:-l3}
       AICODING_DEFAULT_MODEL: ${AICODING_DEFAULT_MODEL:-qwen3-0.6b}
       AICODING_L4_CALLBACK_URL: ${AICODING_L4_CALLBACK_URL:-http://host.docker.internal:8400}
       # ---- 运行模式：离线演示用 mock + local；接真实 L1 时改为 l1

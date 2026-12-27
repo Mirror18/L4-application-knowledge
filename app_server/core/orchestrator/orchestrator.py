@@ -1,10 +1,13 @@
-"""任务编排适配器：把任务生命周期 / 状态机 / 审批委托给 L3 工作流引擎。
+"""L3 工作流编排适配器（Adapter）：把 L4 通用编排端口转换为 L3 HTTP 契约。
 
 L4 只保留应用 Profile、知识空间、证据、SSE 与数据落库；任务的执行编排
-（状态流转、持久化、审批挂起与恢复）统一由 L3 工作流引擎负责：
+（状态流转、持久化、审批挂起与恢复）由编排后端负责。替换编排引擎时只需
+更换本适配器，无需改动 `TaskManager` / Profile。
 
   L4 TaskManager
-      │ 注册/触发 L3 工作流
+      │ TaskOrchestrator 端口
+      ▼
+  L3TaskOrchestrator（本文件：注册工作流 + 转换调用）
       ▼
   L3 WorkflowRun（状态机 + 持久化 + 审批）
       │ tool 步骤 HTTP 回调
@@ -21,40 +24,18 @@ L4 只保留应用 Profile、知识空间、证据、SSE 与数据落库；任�
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
 from app_server.clients.l3_workflow import L3WorkflowClient
 from app_server.config import Settings
+from app_server.core.orchestrator.port import (
+    OrchestrationOutcome,
+    TaskOrchestrator,
+    WORKFLOW_APPROVAL,
+    WORKFLOW_DIRECT,
+)
 
-WORKFLOW_DIRECT = "wf_l4_task"
-WORKFLOW_APPROVAL = "wf_l4_task_approval"
 APPROVAL_STEP_ID = "approval_gate"
-
-
-@dataclass
-class OrchestrationOutcome:
-    """一次 L3 编排启动的结果摘要。"""
-
-    run_id: str | None
-    status: str  # COMPLETED / SUSPENDED / FAILED / CANCELLED / ...
-    error: str | None = None
-
-
-class TaskOrchestrator(Protocol):
-    """L4 任务编排器协议（生产走 L3，测试可注入替身）。"""
-
-    async def ensure_workflows(self) -> None: ...
-
-    async def start(
-        self, task: Any, *, workflow_id: str, trace_id: str
-    ) -> OrchestrationOutcome: ...
-
-    async def approve(
-        self, task: Any, *, decision: str, comment: str | None
-    ) -> None: ...
-
-    async def cancel(self, task: Any) -> None: ...
 
 
 def _direct_workflow_yaml(callback_url: str) -> str:
@@ -147,27 +128,45 @@ def _approval_workflow_yaml(callback_url: str) -> str:
 
 
 class L3TaskOrchestrator:
-    """生产实现：通过 L3 工作流 API 编排 L4 任务。"""
+    """L3 适配器：通过 L3 工作流 API 编排 L4 任务。"""
 
-    def __init__(self, settings: Settings, l3_client: L3WorkflowClient | None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        l3_client: L3WorkflowClient | None,
+        *,
+        workflow_direct_id: str | None = None,
+        workflow_approval_id: str | None = None,
+    ) -> None:
         if l3_client is None:
             raise ValueError("L3TaskOrchestrator 需要 L3WorkflowClient")
         self.settings = settings
         self.l3 = l3_client
+        # 通用逻辑模式 -> L3 工作流 ID 的映射（适配层职责）
+        self.workflow_ids = {
+            WORKFLOW_DIRECT: workflow_direct_id or settings.workflow_direct_id,
+            WORKFLOW_APPROVAL: workflow_approval_id or settings.workflow_approval_id,
+        }
         self._registered = False
 
     @property
     def callback_url(self) -> str:
         return self.settings.l4_callback_url.rstrip("/")
 
+    def map_workflow_id(self, workflow_id: str) -> str:
+        """把通用逻辑模式转换为 L3 注册的工作流 ID。"""
+        return self.workflow_ids.get(workflow_id, workflow_id)
+
     async def ensure_workflows(self) -> None:
         if self._registered:
             return
         await self.l3.register_workflow(
-            _direct_workflow_yaml(self.callback_url), workflow_id=WORKFLOW_DIRECT
+            _direct_workflow_yaml(self.callback_url),
+            workflow_id=self.map_workflow_id(WORKFLOW_DIRECT),
         )
         await self.l3.register_workflow(
-            _approval_workflow_yaml(self.callback_url), workflow_id=WORKFLOW_APPROVAL
+            _approval_workflow_yaml(self.callback_url),
+            workflow_id=self.map_workflow_id(WORKFLOW_APPROVAL),
         )
         self._registered = True
 
@@ -178,7 +177,7 @@ class L3TaskOrchestrator:
         inputs = {"task_id": task.id, "trace_id": trace_id}
         # 启动接口会同步推进工作流（Profile 执行 + 可能的审批挂起），给足超时
         started = await self.l3.start_run(
-            workflow_id,
+            self.map_workflow_id(workflow_id),
             inputs=inputs,
             trace_id=trace_id,
             parent_span_id=getattr(task, "span_id", None),
@@ -223,8 +222,4 @@ class L3TaskOrchestrator:
 __all__ = [
     "APPROVAL_STEP_ID",
     "L3TaskOrchestrator",
-    "OrchestrationOutcome",
-    "TaskOrchestrator",
-    "WORKFLOW_APPROVAL",
-    "WORKFLOW_DIRECT",
 ]

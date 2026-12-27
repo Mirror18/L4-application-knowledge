@@ -98,7 +98,7 @@ class Tracer:
     ) -> dict[str, Any]:
         """追加一条事件到 trace.jsonl 并返回事件字典。"""
         event = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "trace_id": trace_id,
             "span_id": span_id or new_span_id(),
             "parent_id": parent_id,

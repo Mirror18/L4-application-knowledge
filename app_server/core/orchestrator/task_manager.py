@@ -18,8 +18,9 @@ from app_server.core.evidence import EvidenceCollector
 from app_server.core.models.ids import new_span_id
 from app_server.core.models.task import TaskCreate, TaskRead, TaskStepEvent
 from app_server.core.orchestrator.event_stream import EventStream
-from app_server.core.orchestrator.orchestrator import (
-    L3TaskOrchestrator,
+from app_server.core.orchestrator.local_orchestrator import LocalTaskOrchestrator
+from app_server.core.orchestrator.orchestrator import L3TaskOrchestrator
+from app_server.core.orchestrator.port import (
     TaskOrchestrator,
     WORKFLOW_APPROVAL,
     WORKFLOW_DIRECT,
@@ -75,8 +76,13 @@ class TaskManager:
         self.clients = clients
         self.stream = stream or EventStream()
         self.tracer = tracer or global_tracer
-        self.orchestrator: TaskOrchestrator = orchestrator or L3TaskOrchestrator(
-            settings, clients.l3
+        self.orchestrator: TaskOrchestrator = (
+            orchestrator
+            or (
+                LocalTaskOrchestrator()
+                if settings.orchestrator_mode == "local"
+                else L3TaskOrchestrator(settings, clients.l3)
+            )
         )
         bind = getattr(self.orchestrator, "bind", None)
         if callable(bind):

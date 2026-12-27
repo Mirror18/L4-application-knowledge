@@ -190,6 +190,7 @@ def create_app(
             "llm_mode": s.llm_mode,
             "sandbox_mode": s.sandbox_mode,
             "search_provider": s.search_provider,
+            "orchestrator_mode": s.orchestrator_mode,
             "default_model": s.default_model,
             "gateway_url": s.gateway_url,
             "agent_url": s.agent_url,
