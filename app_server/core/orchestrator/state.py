@@ -15,28 +15,8 @@ TaskStatus = Literal[
     "cancelled",
 ]
 
-# 合法状态迁移矩阵
-ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "pending": {"running", "cancelled", "failed"},
-    "running": {"waiting_approval", "completed", "failed", "cancelled"},
-    "waiting_approval": {"running", "completed", "failed", "cancelled"},
-    "completed": set(),
-    "failed": {"running"},  # 允许人工重试
-    "cancelled": set(),
-}
-
-
 class InvalidTransitionError(ValueError):
-    """非法状态迁移。"""
-
-
-def can_transition(current: str, target: str) -> bool:
-    return target in ALLOWED_TRANSITIONS.get(current, set())
-
-
-def assert_transition(current: str, target: str) -> None:
-    if not can_transition(current, target):
-        raise InvalidTransitionError(f"任务状态不允许从 {current} 迁移到 {target}")
+    """任务状态不允许该操作（兼容旧错误语义；状态机校验由 L3 负责）。"""
 
 
 def utcnow() -> datetime:
@@ -53,6 +33,8 @@ class TaskContext:
     trace_id: str
     input_params: dict[str, Any] = field(default_factory=dict)
     status: str = "pending"
+    span_id: str = ""
+    parent_span_id: str | None = None
     evidence: Any = None  # EvidenceCollector（避免循环导入）
     llm_calls: int = 0
     input_tokens: int = 0
@@ -88,8 +70,6 @@ class TaskContext:
 __all__ = [
     "TaskContext",
     "TaskStatus",
-    "ALLOWED_TRANSITIONS",
     "InvalidTransitionError",
-    "can_transition",
-    "assert_transition",
+    "utcnow",
 ]

@@ -25,10 +25,11 @@ services:
       AICODING_AGENT_URL: ${AICODING_AGENT_URL:-http://host.docker.internal:8200}
       AICODING_WORKFLOW_URL: ${AICODING_WORKFLOW_URL:-http://host.docker.internal:8300}
       AICODING_DEFAULT_MODEL: ${AICODING_DEFAULT_MODEL:-qwen3-0.6b}
+      AICODING_L4_CALLBACK_URL: ${AICODING_L4_CALLBACK_URL:-http://host.docker.internal:8400}
       # ---- 运行模式：离线演示用 mock + local；接真实 L1 时改为 l1
       AICODING_LLM_MODE: ${AICODING_LLM_MODE:-mock}
       AICODING_SEARCH_PROVIDER: ${AICODING_SEARCH_PROVIDER:-local}
-      AICODING_SANDBOX_MODE: ${AICODING_SANDBOX_MODE:-local}
+      AICODING_SANDBOX_MODE: ${AICODING_SANDBOX_MODE:-l2}
       # ---- 存储与 Trace
       DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////data/l4_app.db}
       AICODING_DATA_DIR: /data

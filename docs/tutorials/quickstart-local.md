@@ -1,7 +1,8 @@
 # 5 分钟本地快速上手（Quickstart）
 
-> 目标：不依赖任何外部服务，用内置 Mock 模型 + 本地 SQLite，5 分钟跑通
-> **空间导入 → RAG 问答 → Deep Research → Coding Agent 审批** 全流程。
+> 目标：用内置 Mock 模型 + 本地 SQLite 快速跑通 **空间导入 → RAG 问答 → Deep Research → Coding Agent 审批**。
+> 任务编排已统一委托 L3 工作流引擎（需先启动 L3；Coding 测试沙箱需启动 L2 `test_runner` MCP）。
+> 一键联调推荐直接使用仓库根目录 `./scripts/up.sh`（拉起 L0–L4）。
 
 ---
 

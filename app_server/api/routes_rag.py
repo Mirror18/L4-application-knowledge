@@ -32,14 +32,26 @@ async def rag_query(payload: RagQueryRequest, request: Request) -> Any:
     state = get_state(request)
     if not payload.query.strip():
         return bad_request("query 不能为空")
+    space_ids = list(payload.space_ids)
+    if payload.thread_id:
+        async with state.database.session() as session:
+            from app_server.core.store import Repositories
+
+            thread = await Repositories(session).tasks.get_thread(payload.thread_id)
+        if thread is None:
+            return not_found(f"会话不存在: {payload.thread_id}", code="thread_not_found")
+        if not space_ids:
+            space_ids = list(thread.selected_space_ids or [])
     input_params: dict[str, Any] = {
         "query": payload.query,
-        "space_ids": payload.space_ids,
+        "space_ids": space_ids,
     }
     if payload.top_k is not None:
         input_params["top_k"] = payload.top_k
     if payload.tenant_id:
         input_params["tenant_id"] = payload.tenant_id
+    if payload.thread_id:
+        input_params["thread_id"] = payload.thread_id
     trace_id = request.state.trace_id
 
     task_create = TaskCreate(

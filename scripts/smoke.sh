@@ -86,5 +86,77 @@ assert t['status']=='completed'
 assert t.get('citations'), 'Research 未产生引用'
 "
 
+step "9. Coding Agent（本地仓库 → Unified Diff → 沙箱 pytest → 人工审批）"
+WORK="$(mktemp -d)"
+mkdir -p "$WORK/app" "$WORK/tests"
+: > "$WORK/app/__init__.py"
+cat > "$WORK/app/discount.py" <<'PY'
+def apply_discount(price, rate):
+    # BUG: 折扣计算方向写反
+    return price * (1 + rate)
+PY
+cat > "$WORK/tests/test_discount.py" <<'PY'
+from app.discount import apply_discount
+
+
+def test_discount():
+    assert apply_discount(100, 0.2) == 80.0
+PY
+CODE_SPACE="$(curl -fsS -X POST "$BASE_URL/v1/spaces" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"冒烟代码空间","space_type":"code_repo"}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")"
+python3 - "$WORK/app/discount.py" > "$WORK/upload.json" <<'PY'
+import json, pathlib, sys
+print(json.dumps({"uri": "app/discount.py", "title": "discount.py",
+                  "content": pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), "kind": "code"}))
+PY
+curl -fsS -X POST "$BASE_URL/v1/spaces/$CODE_SPACE/documents" \
+  -H 'Content-Type: application/json' --data-binary @"$WORK/upload.json" >/dev/null
+python3 - "$WORK" "$CODE_SPACE" > "$WORK/coding.json" <<'PY'
+import json, sys
+work, space = sys.argv[1], sys.argv[2]
+print(json.dumps({
+    "instruction": "修复折扣方向：将 `price * (1 + rate)` 改为 `price * (1 - rate)`",
+    "space_ids": [space],
+    "files": ["app/discount.py"],
+    "workdir": work,
+    "require_approval": True,
+}))
+PY
+curl -fsS -m 300 -X POST "$BASE_URL/v1/apps/coding/tasks" \
+  -H 'Content-Type: application/json' --data-binary @"$WORK/coding.json" > "$WORK/coding_resp.json"
+python3 - "$WORK/coding_resp.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))
+print('coding task=', r.get('id'), 'status=', r.get('status'), 'error=', r.get('error_message'))
+assert r.get('status') in ('waiting_approval', 'completed'), r.get('error_message')
+assert r.get('id'), r
+PY
+CODING_TASK="$(python3 -c "import json,sys; print(json.load(open('$WORK/coding_resp.json'))['id'])")"
+curl -fsS "$BASE_URL/v1/apps/coding/tasks/$CODING_TASK/patches" | python3 -c "
+import json,sys
+patches=json.load(sys.stdin)['patches']
+print('patches=', [(p['file_path'], p['sandbox_status'], p['review_status']) for p in patches])
+assert patches, 'Coding 未生成补丁'
+assert patches[0]['sandbox_status']=='passed', patches[0].get('sandbox_output')
+assert '1 - rate' in patches[0]['modified_code_snippet']
+assert '1 + rate' in patches[0]['original_code_snippet']
+"
+curl -fsS "$BASE_URL/v1/apps/coding/tasks/$CODING_TASK/files/app/discount.py" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert '1 - rate' in d['modified']
+print('preview modified ok')
+"
+curl -fsS -X POST "$BASE_URL/v1/apps/coding/$CODING_TASK/review" \
+  -H 'Content-Type: application/json' -d '{"action":"approve","comment":"smoke ok"}' | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+print('review=', d['status'], d['review_status'])
+assert d['status']=='completed' and d['review_status']=='approved'
+"
+rm -rf "$WORK"
+
 echo
 echo "✅ 冒烟测试全部通过"

@@ -137,6 +137,8 @@ class TaskRow(Base):
     total_cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     trace_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    span_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    l3_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

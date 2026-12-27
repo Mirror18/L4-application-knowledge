@@ -43,39 +43,80 @@ def test_load_settings_reads_env(monkeypatch):
     assert s.retrieval_top_k == 3
 
 
-def test_client_retries_on_5xx_then_succeeds():
+def test_client_retries_idempotent_get_on_5xx_then_succeeds():
     attempts = {"count": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("X-Trace-Id") == "tr_abc"
+        assert request.method == "GET"
         attempts["count"] += 1
         if attempts["count"] < 3:
             return httpx.Response(503, json={"error": "busy"})
-        return httpx.Response(
-            200,
-            json={
-                "model": "qwen3-0.6b",
-                "choices": [{"message": {"content": "hello"}}],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
-            },
-        )
+        return httpx.Response(200, json={"data": [{"id": "qwen3-0.6b"}]})
+
+    settings = _mock_settings()
+    clients = create_clients(settings, transports={"l1": httpx.MockTransport(handler)})
+
+    async def run():
+        try:
+            return await clients.llm.models(trace_id="tr_abc")
+        finally:
+            await clients.aclose()
+
+    models = asyncio.run(run())
+    assert models == ["qwen3-0.6b"]
+    assert attempts["count"] == 3
+
+
+def test_llm_chat_post_is_not_retried_to_avoid_double_billing():
+    calls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(503, json={"error": "busy"})
+
+    settings = _mock_settings(max_retries=3)
+    clients = create_clients(settings, transports={"l1": httpx.MockTransport(handler)})
+
+    async def run():
+        try:
+            await clients.llm.chat([{"role": "user", "content": "hi"}])
+        finally:
+            await clients.aclose()
+
+    with pytest.raises(RemoteServiceError):
+        asyncio.run(run())
+    assert calls["count"] == 1
+
+
+def test_llm_chat_uses_cost_from_l1_header_and_falls_back_locally():
+    payload = {
+        "model": "qwen3-0.6b",
+        "choices": [{"message": {"content": "hello"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+    }
+    responses = [
+        httpx.Response(200, json=payload, headers={"X-Cost-Usd": "0.12345678"}),
+        httpx.Response(200, json=payload),
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return responses.pop(0)
 
     settings = _mock_settings(price_input_per_1m_usd=1.0, price_output_per_1m_usd=2.0)
     clients = create_clients(settings, transports={"l1": httpx.MockTransport(handler)})
 
     async def run():
-        result = await clients.llm.chat(
-            [{"role": "user", "content": "hi"}], trace_id="tr_abc"
-        )
-        await clients.aclose()
-        return result
+        try:
+            first = await clients.llm.chat([{"role": "user", "content": "hi"}])
+            second = await clients.llm.chat([{"role": "user", "content": "hi"}])
+            return first, second
+        finally:
+            await clients.aclose()
 
-    result: LLMResult = asyncio.run(run())
-    assert result.content == "hello"
-    assert result.prompt_tokens == 10
-    assert result.completion_tokens == 5
-    assert result.cost_usd == pytest.approx((10 * 1.0 + 5 * 2.0) / 1_000_000)
-    assert attempts["count"] == 3
+    first, second = asyncio.run(run())
+    assert first.cost_usd == pytest.approx(0.12345678)
+    assert second.cost_usd == pytest.approx((10 * 1.0 + 5 * 2.0) / 1_000_000)
 
 
 def test_client_raises_gateway_unavailable_after_exhausting_retries():

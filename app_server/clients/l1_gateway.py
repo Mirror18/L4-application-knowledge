@@ -38,6 +38,7 @@ class LLMClient(Protocol):
         temperature: float | None = None,
         max_tokens: int | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> LLMResult: ...
 
     async def aclose(self) -> None: ...
@@ -84,6 +85,7 @@ class L1GatewayClient(BaseHTTPClient):
         temperature: float | None = None,
         max_tokens: int | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> LLMResult:
         payload: dict[str, Any] = {
             "model": model or self.settings.default_model,
@@ -101,6 +103,7 @@ class L1GatewayClient(BaseHTTPClient):
             json=payload,
             headers=self._auth_headers(trace_id),
             trace_id=trace_id,
+            parent_span_id=parent_span_id,
         )
         latency_ms = self.elapsed_ms(started)
         data = response.json()
@@ -111,12 +114,21 @@ class L1GatewayClient(BaseHTTPClient):
         usage = data.get("usage") or {}
         prompt_tokens = int(usage.get("prompt_tokens") or 0)
         completion_tokens = int(usage.get("completion_tokens") or 0)
+        # 成本以 L1 网关回传的 X-Cost-Usd 为准（避免 L4 重复维护一份单价表）；
+        # 仅在网关未回传（如旧版/第三方兼容网关）时回退本地折算。
+        cost_usd = self._cost(prompt_tokens, completion_tokens)
+        header_cost = response.headers.get("x-cost-usd")
+        if header_cost is not None:
+            try:
+                cost_usd = round(float(header_cost), 8)
+            except ValueError:
+                pass
         return LLMResult(
             content=content,
             model=str(data.get("model") or payload["model"]),
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            cost_usd=self._cost(prompt_tokens, completion_tokens),
+            cost_usd=cost_usd,
             latency_ms=latency_ms,
             raw=data,
         )

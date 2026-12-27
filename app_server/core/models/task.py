@@ -36,6 +36,8 @@ class TaskRead(BaseModel):
     total_cost_usd: float = 0.0
     latency_ms: int = 0
     trace_id: str
+    span_id: Optional[str] = None
+    l3_run_id: Optional[str] = None
     error_message: Optional[str] = None
     created_at: datetime
     completed_at: Optional[datetime] = None

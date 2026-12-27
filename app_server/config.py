@@ -57,6 +57,7 @@ class Settings(BaseModel):
     gateway_key: str = Field(default="default_key")
     agent_url: str = Field(default="http://127.0.0.1:8200")
     workflow_url: str = Field(default="http://127.0.0.1:8300")
+    l4_callback_url: str = Field(default="http://127.0.0.1:8400")
     default_model: str = Field(default="qwen3-0.6b")
 
     # 调用行为
@@ -66,7 +67,7 @@ class Settings(BaseModel):
 
     # 运行模式
     llm_mode: Literal["l1", "mock"] = Field(default="l1")
-    sandbox_mode: Literal["local", "l2"] = Field(default="local")
+    sandbox_mode: Literal["l2"] = Field(default="l2")
     search_provider: Literal["auto", "local", "duckduckgo"] = Field(default="auto")
 
     # 本地计费折算（与 L1 网关价格表保持一致；本地模型默认 0）
@@ -105,12 +106,13 @@ def load_settings() -> Settings:
         gateway_key=_env("AICODING_GATEWAY_KEY", "default_key"),
         agent_url=_env("AICODING_AGENT_URL", "http://127.0.0.1:8200").rstrip("/"),
         workflow_url=_env("AICODING_WORKFLOW_URL", "http://127.0.0.1:8300").rstrip("/"),
+        l4_callback_url=_env("AICODING_L4_CALLBACK_URL", "http://127.0.0.1:8400").rstrip("/"),
         default_model=_env("AICODING_DEFAULT_MODEL", "qwen3-0.6b"),
         request_timeout_seconds=_env_float("AICODING_REQUEST_TIMEOUT", 120.0),
         max_retries=_env_int("AICODING_MAX_RETRIES", 3),
         retry_backoff_seconds=_env_float("AICODING_RETRY_BACKOFF", 0.2),
         llm_mode=_env("AICODING_LLM_MODE", "l1"),  # type: ignore[arg-type]
-        sandbox_mode=_env("AICODING_SANDBOX_MODE", "local"),  # type: ignore[arg-type]
+        sandbox_mode=_env("AICODING_SANDBOX_MODE", "l2"),  # type: ignore[arg-type]
         search_provider=_env("AICODING_SEARCH_PROVIDER", "auto"),  # type: ignore[arg-type]
         price_input_per_1m_usd=_env_float("AICODING_PRICE_INPUT_PER_1M_USD", 0.0),
         price_output_per_1m_usd=_env_float("AICODING_PRICE_OUTPUT_PER_1M_USD", 0.0),

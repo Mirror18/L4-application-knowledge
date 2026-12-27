@@ -37,6 +37,7 @@ class L2AgentClient(BaseHTTPClient):
         tools_deny: list[str] | None = None,
         max_turns: int | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {"task": task}
         if model:
@@ -50,7 +51,8 @@ class L2AgentClient(BaseHTTPClient):
         if trace_id:
             payload["trace_id"] = trace_id
         response = await self.request(
-            "POST", "/v1/runs", json=payload, trace_id=trace_id
+            "POST", "/v1/runs", json=payload, trace_id=trace_id,
+            parent_span_id=parent_span_id,
         )
         return response.json()
 

@@ -52,6 +52,8 @@ class L3WorkflowClient(BaseHTTPClient):
         *,
         inputs: dict[str, Any] | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {"inputs": inputs or {}}
         if trace_id:
@@ -61,6 +63,8 @@ class L3WorkflowClient(BaseHTTPClient):
             f"/v1/workflows/{workflow_id}/runs",
             json=payload,
             trace_id=trace_id,
+            parent_span_id=parent_span_id,
+            timeout=timeout,
         )
         return response.json()
 
@@ -77,9 +81,11 @@ class L3WorkflowClient(BaseHTTPClient):
         comment: str | None = None,
         approver: str | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {"decision": decision}
-        if comment:
+        if comment is not None:
             payload["comment"] = comment
         if approver:
             payload["approver"] = approver
@@ -88,6 +94,23 @@ class L3WorkflowClient(BaseHTTPClient):
             f"/v1/runs/{run_id}/approvals/{step_id}",
             json=payload,
             trace_id=trace_id,
+            parent_span_id=parent_span_id,
+            timeout=timeout,
+        )
+        return response.json()
+
+    async def cancel_run(
+        self,
+        run_id: str,
+        *,
+        trace_id: str | None = None,
+        parent_span_id: str | None = None,
+    ) -> dict[str, Any]:
+        response = await self.request(
+            "POST",
+            f"/v1/runs/{run_id}/cancel",
+            trace_id=trace_id,
+            parent_span_id=parent_span_id,
         )
         return response.json()
 

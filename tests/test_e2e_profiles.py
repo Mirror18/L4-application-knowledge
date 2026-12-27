@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app_server.apps.coding import CodingProfile, LocalSandbox
+from app_server.apps.coding import CodingProfile
 from app_server.apps.rag import RagProfile
 from app_server.apps.research import ResearchProfile, WebSearcher
 from app_server.clients import ServiceClients, create_clients
@@ -18,6 +18,7 @@ from app_server.core.orchestrator import EventStream, TaskManager
 from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database, Repositories
 from app_server.trace import Tracer
+from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
 
 
 def _settings(**overrides) -> Settings:
@@ -44,7 +45,8 @@ async def _build_system():
     stream = EventStream()
     tracer = Tracer("/tmp/l4_test_traces")
     manager = TaskManager(
-        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer
+        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer,
+        orchestrator=FakeOrchestrator(),
     )
     manager.register_profile("rag", RagProfile(engine, settings))
     manager.register_profile(
@@ -53,7 +55,9 @@ async def _build_system():
     manager.register_profile(
         "coding",
         CodingProfile(
-            space_engine=engine, settings=settings, sandbox=LocalSandbox(timeout=30)
+            space_engine=engine,
+            settings=settings,
+            sandbox=ContentSandbox(check=ops_content_check),
         ),
     )
     return db, engine, manager, stream, clients, settings

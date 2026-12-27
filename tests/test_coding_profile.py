@@ -10,7 +10,6 @@ import pytest
 
 from app_server.apps.coding import (
     CodingProfile,
-    LocalSandbox,
     PatchGenerator,
     apply_unified_diff,
     make_unified_diff,
@@ -26,6 +25,7 @@ from app_server.core.orchestrator import EventStream, TaskManager
 from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database, Repositories
 from app_server.trace import Tracer
+from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
 
 
 class PatchLLM:
@@ -38,7 +38,7 @@ class PatchLLM:
     async def aclose(self) -> None:
         return None
 
-    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None):
+    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None, parent_span_id=None):
         prompt = messages[-1]["content"]
         self.prompts.append(prompt)
         current = ""
@@ -98,11 +98,16 @@ async def _setup(tmp_path: Path, transform=None):
     stream = EventStream()
     tracer = Tracer("/tmp/l4_test_traces")
     manager = TaskManager(
-        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer
+        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer,
+        orchestrator=FakeOrchestrator(),
     )
     manager.register_profile(
         "coding",
-        CodingProfile(space_engine=engine, settings=settings, sandbox=LocalSandbox(timeout=30)),
+        CodingProfile(
+            space_engine=engine,
+            settings=settings,
+            sandbox=ContentSandbox(check=ops_content_check),
+        ),
     )
     return db, engine, manager, stream, llm
 
@@ -147,48 +152,6 @@ def test_write_file_safely_blocks_path_traversal(tmp_path: Path):
         write_file_safely(tmp_path, "../escape.txt", "bad")
     with pytest.raises(ValueError):
         write_file_safely(tmp_path, "/etc/passwd", "bad")
-
-
-# ------------------------------------------------------------------ 沙箱
-
-
-def test_local_sandbox_runs_pytest_and_detects_failure(tmp_path: Path):
-    project = _make_project(tmp_path)
-
-    async def run():
-        sandbox = LocalSandbox(timeout=30)
-        failed = await sandbox.run_tests(project)
-        assert failed.status == "failed"
-        assert failed.exit_code != 0
-        assert "assert add(1, 2) == 3" in failed.output or "FAILED" in failed.output
-        # 修复后通过
-        (project / "calc" / "ops.py").write_text(
-            "def add(a, b):\n    return a + b\n", encoding="utf-8"
-        )
-        passed = await sandbox.run_tests(project)
-        assert passed.status == "passed"
-        assert passed.exit_code == 0
-
-    asyncio.run(run())
-
-
-def test_local_sandbox_rejects_disallowed_command(tmp_path: Path):
-    async def run():
-        sandbox = LocalSandbox()
-        with pytest.raises(ValueError):
-            await sandbox.run_tests(tmp_path, command=["rm", "-rf", "/"])
-        with pytest.raises(ValueError):
-            await sandbox.run_tests(tmp_path, command=["python", "-c", "import os"])
-
-    asyncio.run(run())
-
-
-def test_local_sandbox_missing_workdir_is_skipped(tmp_path: Path):
-    async def run():
-        result = await LocalSandbox().run_tests(tmp_path / "missing")
-        assert result.status == "skipped"
-
-    asyncio.run(run())
 
 
 # ------------------------------------------------------------------ Profile 端到端
@@ -386,7 +349,7 @@ def test_coding_profile_no_approval_required_completes(tmp_path: Path):
     asyncio.run(run())
 
 
-def test_coding_profile_without_files_returns_hint():
+def test_coding_profile_without_files_fails_with_hint():
     async def run():
         db, engine, manager, stream, llm = await _setup(Path("/tmp"))
         space = await engine.create_space(SpaceCreate(name="空仓库", space_type="code_repo"))
@@ -398,8 +361,64 @@ def test_coding_profile_without_files_returns_hint():
             )
         )
         final = await manager.run_task(task.id)
-        assert final.status == "completed"
-        assert "未检索到可修改的代码文件" in (final.output_result or "")
+        assert final.status == "failed"
+        assert "未检索到可修改的代码文件" in (final.error_message or "")
+        await db.close()
+
+    asyncio.run(run())
+
+
+def test_coding_profile_reads_local_workdir_files_and_accepts_absolute_path(tmp_path: Path):
+    """显式 files 支持 workdir 内绝对路径（归一化）、本地文件读取与相对路径写入。"""
+    project = _make_project(tmp_path)
+    absolute = str(project / "calc" / "ops.py")
+
+    async def run():
+        db, engine, manager, stream, llm = await _setup(tmp_path)
+        task = await manager.create_task(
+            TaskCreate(
+                app_type="coding",
+                title="本地文件修复",
+                input_params={
+                    "instruction": "修复 add 函数",
+                    "files": [absolute],
+                    "workdir": str(project),
+                },
+            )
+        )
+        final = await manager.run_task(task.id)
+        assert final.status == "waiting_approval", final.error_message
+        steps = await manager.get_task_steps(task.id)
+        retrieval = next(s for s in steps if s.step_type == "retrieval")
+        assert retrieval.output_payload["files"][0]["path"] == "calc/ops.py"
+        assert "return a + b" in (project / "calc" / "ops.py").read_text(encoding="utf-8")
+        await db.close()
+
+    asyncio.run(run())
+
+
+def test_coding_profile_rejects_file_outside_workdir_before_llm(tmp_path: Path):
+    project = _make_project(tmp_path)
+    outside = tmp_path / "outside.py"
+    outside.write_text("x = 1\n", encoding="utf-8")
+
+    async def run():
+        db, engine, manager, stream, llm = await _setup(tmp_path)
+        task = await manager.create_task(
+            TaskCreate(
+                app_type="coding",
+                title="越界文件",
+                input_params={
+                    "instruction": "随便改",
+                    "files": [str(outside)],
+                    "workdir": str(project),
+                },
+            )
+        )
+        final = await manager.run_task(task.id)
+        assert final.status == "failed"
+        assert "workdir 内" in (final.error_message or "")
+        assert llm.prompts == [], "路径校验失败时不应调用 LLM"
         await db.close()
 
     asyncio.run(run())

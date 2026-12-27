@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from sqlalchemy import event, text
+from sqlalchemy import event, inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -15,6 +15,15 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app_server.core.store.tables import Base
+
+
+def _migrate_tasks_columns(sync_conn) -> None:  # noqa: ANN001
+    """旧库补 tasks 新增列（create_all 不会给已存在的表加列）。"""
+    columns = {col["name"] for col in inspect(sync_conn).get_columns("tasks")}
+    if "l3_run_id" not in columns:
+        sync_conn.execute(text("ALTER TABLE tasks ADD COLUMN l3_run_id VARCHAR(64)"))
+    if "span_id" not in columns:
+        sync_conn.execute(text("ALTER TABLE tasks ADD COLUMN span_id VARCHAR(64)"))
 
 
 class Database:
@@ -50,9 +59,10 @@ class Database:
             cursor.close()
 
     async def init(self) -> None:
-        """创建所有表（幂等）。"""
+        """创建所有表（幂等），并对既有库做轻量列迁移。"""
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_migrate_tasks_columns)
 
     async def drop_all(self) -> None:
         """删除所有表（仅用于测试）。"""

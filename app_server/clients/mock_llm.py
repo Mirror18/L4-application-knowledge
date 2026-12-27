@@ -116,6 +116,7 @@ class MockLLMClient:
         temperature: float | None = None,
         max_tokens: int | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
     ) -> LLMResult:
         self.calls += 1
         prompt = self._last_user(messages)

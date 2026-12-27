@@ -105,6 +105,8 @@ def task_to_read(row: TaskRow, citations: list[Citation] | None = None) -> TaskR
         total_cost_usd=float(row.total_cost_usd or 0),
         latency_ms=row.latency_ms or 0,
         trace_id=row.trace_id,
+        span_id=row.span_id,
+        l3_run_id=row.l3_run_id,
         error_message=row.error_message,
         created_at=row.created_at,
         completed_at=row.completed_at,
@@ -363,6 +365,8 @@ class TaskRepository:
         self.session = session
 
     async def create(self, payload: TaskCreate, *, trace_id: str, task_id: str | None = None) -> TaskRead:
+        from app_server.core.models.ids import new_span_id
+
         row = TaskRow(
             id=task_id or new_id("task"),
             app_type=payload.app_type,
@@ -370,6 +374,7 @@ class TaskRepository:
             status="pending",
             input_params=payload.input_params or {},
             trace_id=trace_id,
+            span_id=new_span_id(),
             created_at=utcnow(),
         )
         self.session.add(row)

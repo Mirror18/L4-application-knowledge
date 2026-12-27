@@ -9,18 +9,17 @@ from app_server.apps.coding.diff_utils import (
     write_file_safely,
 )
 from app_server.apps.coding.patcher import PatchGenerator
-from app_server.apps.coding.profile import CodingProfile
+from app_server.apps.coding.profile import CodingProfile, normalize_explicit_path
 from app_server.apps.coding.sandbox_runner import (
     L2Sandbox,
-    LocalSandbox,
     SandboxResult,
     build_sandbox,
 )
 
 __all__ = [
     "CodingProfile",
+    "normalize_explicit_path",
     "PatchGenerator",
-    "LocalSandbox",
     "L2Sandbox",
     "SandboxResult",
     "build_sandbox",

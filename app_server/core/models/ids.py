@@ -18,6 +18,11 @@ PREFIXES = {
 }
 
 
+def new_span_id() -> str:
+    """生成符合 Trace 契约的 span_id（`sp_<16hex>`）。"""
+    return f"sp_{uuid.uuid4().hex[:16]}"
+
+
 def new_id(kind: str, *, suffix: str | None = None) -> str:
     """生成带业务前缀的实体 ID。
 

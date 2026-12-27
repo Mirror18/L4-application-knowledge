@@ -7,11 +7,39 @@ from typing import Any
 
 from app_server.apps.coding.diff_utils import write_file_safely
 from app_server.apps.coding.patcher import PatchGenerator
-from app_server.apps.coding.sandbox_runner import LocalSandbox, build_sandbox
+from app_server.apps.coding.sandbox_runner import build_sandbox
 from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.ids import new_id
 from app_server.core.orchestrator.runtime import Runtime
 from app_server.core.orchestrator.task_manager import ProfileResult
+
+
+def normalize_explicit_path(workdir: str | None, raw_path: str) -> str:
+    """把显式指定的文件路径规范化为相对 workdir（或代码空间）的安全相对路径。
+
+    - 提供 workdir 时，允许绝对路径（必须落在 workdir 内），统一转为相对路径；
+    - 未提供 workdir 时，只允许相对路径，且拒绝 `..` 上跳；
+    - 越界 / 空路径抛 `ValueError`，供路由层提前返回 400。
+    """
+    path = str(raw_path or "").strip()
+    if not path:
+        raise ValueError("files 中存在空路径")
+    candidate = Path(path)
+    if workdir:
+        root = Path(workdir).resolve()
+        target = candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
+        try:
+            relative = target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"文件路径必须位于 workdir 内: {raw_path}") from exc
+        if not relative.parts or relative.as_posix() in (".", ""):
+            raise ValueError(f"文件路径无效: {raw_path}")
+        return relative.as_posix()
+    if candidate.is_absolute():
+        raise ValueError(f"未提供 workdir 时 files 必须为代码空间内的相对路径: {raw_path}")
+    if ".." in candidate.parts:
+        raise ValueError(f"文件路径不允许包含 '..': {raw_path}")
+    return candidate.as_posix()
 
 
 class CodingProfile:
@@ -45,12 +73,21 @@ class CodingProfile:
         instruction: str,
         explicit_files: list[str],
         top_k: int,
+        workdir: str | None = None,
     ) -> list[dict[str, Any]]:
         """检索需要修改的代码文件，并把命中切片作为证据加入证据池。"""
         if explicit_files:
             files: list[dict[str, Any]] = []
-            for path in explicit_files:
+            for raw_path in explicit_files:
+                path = normalize_explicit_path(workdir, str(raw_path))
                 content = await self._read_file(space_ids, path)
+                if content is None and workdir:
+                    content = self._read_local_file(workdir, path)
+                if content is None:
+                    raise ValueError(
+                        f"找不到文件内容: {path}"
+                        "（请先导入代码空间，或提供包含该文件的 workdir）"
+                    )
                 files.append({"path": path, "content": content, "score": 1.0})
             return files
         if not space_ids:
@@ -68,6 +105,22 @@ class CodingProfile:
                 content = hit.content
             files.append({"path": hit.uri, "content": content, "score": hit.score})
         return files
+
+    @staticmethod
+    def _read_local_file(workdir: str, path: str) -> str | None:
+        """从 workdir 安全读取文件（禁止越出 workdir）。"""
+        root = Path(workdir).resolve()
+        target = (root / path).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return None
+        if not target.is_file():
+            return None
+        try:
+            return target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
 
     async def _read_file(self, space_ids: list[str], path: str) -> str | None:
         """从代码空间读取文件全文（按 artifact.uri 匹配）。"""
@@ -90,6 +143,8 @@ class CodingProfile:
         explicit_files = list(params.get("files") or [])
         top_k = int(params.get("top_k") or 3)
         workdir = params.get("workdir")
+        if workdir and not Path(str(workdir)).is_dir():
+            raise ValueError(f"workdir 不存在或不是目录: {workdir}")
         max_fix_rounds = int(params.get("max_fix_rounds") or 2)
         test_command = params.get("test_command")
         require_approval = bool(params.get("require_approval", True))
@@ -104,6 +159,7 @@ class CodingProfile:
                 instruction=instruction,
                 explicit_files=explicit_files,
                 top_k=top_k,
+                workdir=workdir,
             )
             step.set_output(
                 files=[
@@ -114,10 +170,9 @@ class CodingProfile:
             runtime.emit("files", {"files": [f["path"] for f in files]})
 
         if not files:
-            return ProfileResult(
-                output_result="未检索到可修改的代码文件，请检查 space_ids 或 files 参数。",
-                citations=[],
-                extras={"files": []},
+            raise ValueError(
+                "未检索到可修改的代码文件：请在代码空间中导入文件，"
+                "或通过 files 指定文件（需配合 workdir 或代码空间）。"
             )
 
         # 步骤 2：生成补丁（含沙箱反馈修正循环）
@@ -157,7 +212,12 @@ class CodingProfile:
                 for patch in round_patches:
                     if patch["changed"]:
                         write_file_safely(Path(workdir), patch["file_path"], patch["new_content"])
-                result = await sandbox.run_tests(workdir, command=test_command)
+                result = await sandbox.run_tests(
+                    workdir,
+                    command=test_command,
+                    trace_id=runtime.trace_id,
+                    parent_span_id=runtime.context.span_id,
+                )
                 sandbox_status = result.status
                 sandbox_output = result.output
                 async with runtime.step(
@@ -294,4 +354,4 @@ class CodingProfile:
         )
 
 
-__all__ = ["CodingProfile", "LocalSandbox"]
+__all__ = ["CodingProfile"]

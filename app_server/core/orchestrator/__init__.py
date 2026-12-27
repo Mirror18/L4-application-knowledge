@@ -2,12 +2,17 @@
 
 from app_server.core.orchestrator.event_stream import EventStream, StreamEvent
 from app_server.core.orchestrator.runtime import Runtime, StepHandle
+from app_server.core.orchestrator.orchestrator import (
+    L3TaskOrchestrator,
+    OrchestrationOutcome,
+    TaskOrchestrator,
+    WORKFLOW_APPROVAL,
+    WORKFLOW_DIRECT,
+)
 from app_server.core.orchestrator.state import (
-    ALLOWED_TRANSITIONS,
     InvalidTransitionError,
     TaskContext,
-    assert_transition,
-    can_transition,
+    utcnow,
 )
 from app_server.core.orchestrator.task_manager import (
     AppProfile,
@@ -26,8 +31,11 @@ __all__ = [
     "TaskNotFoundError",
     "AppProfile",
     "ProfileResult",
-    "ALLOWED_TRANSITIONS",
     "InvalidTransitionError",
-    "can_transition",
-    "assert_transition",
+    "utcnow",
+    "L3TaskOrchestrator",
+    "OrchestrationOutcome",
+    "TaskOrchestrator",
+    "WORKFLOW_APPROVAL",
+    "WORKFLOW_DIRECT",
 ]

@@ -16,6 +16,7 @@ from app_server.core.models.task import TaskCreate
 from app_server.core.orchestrator import TaskNotFoundError
 from app_server.core.orchestrator.state import InvalidTransitionError
 from app_server.core.store import Repositories
+from app_server.apps.coding.profile import normalize_explicit_path
 
 router = APIRouter(prefix="/v1/apps/coding", tags=["coding"])
 
@@ -40,16 +41,30 @@ async def create_coding_task(payload: CodingRequest, request: Request) -> Any:
     state = get_state(request)
     if not payload.instruction.strip():
         return bad_request("instruction 不能为空")
+    if not payload.space_ids and not payload.files:
+        return bad_request(
+            "Coding 任务需要提供 space_ids（代码空间检索）或 files（指定文件）",
+            code="missing_files",
+        )
+    workdir = (payload.workdir or "").strip() or None
+    if workdir and not Path(workdir).is_dir():
+        return bad_request(f"workdir 不存在或不是目录: {workdir}", code="workdir_not_found")
+    try:
+        normalized_files = [
+            normalize_explicit_path(workdir, str(path)) for path in payload.files
+        ]
+    except ValueError as exc:
+        return bad_request(str(exc), code="invalid_file_path")
     input_params: dict[str, Any] = {
         "instruction": payload.instruction,
         "space_ids": payload.space_ids,
-        "files": payload.files,
+        "files": normalized_files,
         "top_k": payload.top_k,
         "max_fix_rounds": payload.max_fix_rounds,
         "require_approval": payload.require_approval,
     }
-    if payload.workdir:
-        input_params["workdir"] = payload.workdir
+    if workdir:
+        input_params["workdir"] = workdir
     if payload.test_command:
         input_params["test_command"] = payload.test_command
     trace_id = request.state.trace_id

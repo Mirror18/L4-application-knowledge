@@ -13,13 +13,11 @@ from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.task import TaskCreate
 from app_server.core.orchestrator import (
     EventStream,
-    InvalidTransitionError,
     ProfileResult,
     Runtime,
     TaskManager,
-    assert_transition,
-    can_transition,
 )
+from tests.fakes import FakeOrchestrator
 from app_server.core.store import create_database
 from app_server.trace import Tracer
 
@@ -31,7 +29,7 @@ class FakeLLM:
     async def aclose(self) -> None:
         return None
 
-    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None):
+    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None, parent_span_id=None):
         self.calls.append(messages)
         return LLMResult(
             content="答案 [1]",
@@ -105,22 +103,11 @@ async def _prepare(profile=None):
     stream = EventStream()
     tracer = Tracer("/tmp/l4_test_traces")
     manager = TaskManager(
-        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer
+        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer,
+        orchestrator=FakeOrchestrator(),
     )
     manager.register_profile("rag", profile or DemoProfile())
     return db, manager, stream, llm, tracer
-
-
-def test_state_transition_matrix():
-    assert can_transition("pending", "running")
-    assert can_transition("running", "completed")
-    assert can_transition("running", "waiting_approval")
-    assert can_transition("waiting_approval", "running")
-    assert can_transition("failed", "running")
-    assert not can_transition("completed", "running")
-    assert not can_transition("cancelled", "running")
-    with pytest.raises(InvalidTransitionError):
-        assert_transition("completed", "running")
 
 
 def test_task_runs_to_completed_with_steps_citations_and_metrics():

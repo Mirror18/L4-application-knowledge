@@ -61,6 +61,51 @@ class RagProfile:
         routed = route_spaces(query, visible, dim=self.settings.embedding_dim)
         return [item.space for item in routed if item.score > 0.01]
 
+    async def _load_history(self, runtime: Runtime, thread_id: str | None) -> list[dict[str, str]]:
+        """加载会话线程历史消息（最多最近 10 条），用于多轮问答。"""
+        if not thread_id:
+            return []
+        from app_server.core.store.repository import Repositories
+
+        async with runtime.database.session() as session:
+            messages = await Repositories(session).tasks.list_messages(thread_id)
+        return [
+            {"role": str(m.role), "content": str(m.content)}
+            for m in messages[-10:]
+            if m.role in {"user", "assistant"}
+        ]
+
+    async def _persist_turn(
+        self,
+        runtime: Runtime,
+        thread_id: str | None,
+        query: str,
+        answer: str,
+    ) -> None:
+        """把本轮问答写入会话线程（仅 thread_id 存在且线程真实存在时）。"""
+        if not thread_id:
+            return
+        from app_server.core.store.repository import Repositories
+
+        async with runtime.database.session() as session:
+            repos = Repositories(session)
+            if await repos.tasks.get_thread(thread_id) is None:
+                return
+            await repos.tasks.add_message(
+                thread_id=thread_id,
+                role="user",
+                content=query,
+                trace_id=runtime.trace_id,
+            )
+            await repos.tasks.add_message(
+                thread_id=thread_id,
+                role="assistant",
+                content=answer,
+                tokens_used=runtime.context.total_tokens,
+                cost_usd=runtime.context.total_cost_usd,
+                trace_id=runtime.trace_id,
+            )
+
     async def run(self, runtime: Runtime) -> ProfileResult:
         params = runtime.context.input_params
         query = str(params.get("query") or params.get("question") or "").strip()
@@ -69,6 +114,8 @@ class RagProfile:
         top_k = int(params.get("top_k") or self.settings.retrieval_top_k)
         space_ids = list(params.get("space_ids") or [])
         auto_route = bool(params.get("auto_route", True))
+        thread_id = params.get("thread_id")
+        history = await self._load_history(runtime, thread_id)
 
         # 步骤 1：空间路由
         async with runtime.step("空间路由", "routing", input_payload={"query": query}) as step:
@@ -114,6 +161,7 @@ class RagProfile:
 
         if len(runtime.collector) == 0:
             answer = "知识库中未找到相关依据，无法回答该问题。"
+            await self._persist_turn(runtime, thread_id, query, answer)
             return ProfileResult(
                 output_result=answer,
                 citations=[],
@@ -124,8 +172,9 @@ class RagProfile:
         # 步骤 3：带引用生成
         async with runtime.step("生成回答", "synthesis") as step:
             evidence_block = build_evidence_prompt(runtime.collector)
-            messages = [
+            messages: list[dict[str, Any]] = [
                 {"role": "system", "content": SYSTEM_PROMPT},
+                *history,
                 {
                     "role": "user",
                     "content": (
@@ -149,6 +198,7 @@ class RagProfile:
             )
 
         citations = citations_from_report(report, verified_only=False)
+        await self._persist_turn(runtime, thread_id, query, final_answer)
         return ProfileResult(
             output_result=final_answer,
             citations=citations,

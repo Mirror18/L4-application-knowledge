@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app_server.api.app import create_app
 from app_server.config import Settings
+from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
 
 
 def _settings(tmp_path: Path, **overrides) -> Settings:
@@ -33,7 +34,11 @@ def _settings(tmp_path: Path, **overrides) -> Settings:
 @pytest.fixture()
 def client(tmp_path: Path):
     settings = _settings(tmp_path)
-    app = create_app(settings)
+    app = create_app(
+        settings,
+        orchestrator=FakeOrchestrator(),
+        coding_sandbox=ContentSandbox(check=ops_content_check),
+    )
     with TestClient(app) as test_client:
         yield test_client, settings, tmp_path
 
@@ -160,6 +165,24 @@ def test_rag_query_endpoint_returns_answer_and_citations(client):
     missing = test_client.get("/v1/apps/rag/threads/th_missing/messages")
     assert missing.status_code == 404
 
+    # 多轮：带 thread_id 提问会沿用线程的空间选择，并落库 user/assistant 两条消息
+    turn = test_client.post(
+        "/v1/apps/rag/query",
+        json={"query": "怎么重置密码", "thread_id": thread["id"]},
+    )
+    assert turn.status_code == 200
+    assert turn.json()["citations"]
+    thread_messages = test_client.get(
+        f"/v1/apps/rag/threads/{thread['id']}/messages"
+    ).json()["messages"]
+    assert [m["role"] for m in thread_messages] == ["user", "assistant"]
+    assert thread_messages[0]["content"] == "怎么重置密码"
+    assert thread_messages[1]["content"]
+    unknown_thread = test_client.post(
+        "/v1/apps/rag/query", json={"query": "x", "thread_id": "th_missing"}
+    )
+    assert unknown_thread.status_code == 404
+
     # 空 query 拒绝
     assert test_client.post("/v1/apps/rag/query", json={"query": "   "}).status_code == 400
 
@@ -262,6 +285,32 @@ def test_coding_endpoint_review_flow(client, tmp_path: Path):
     assert wrong.status_code == 400
 
     assert test_client.post("/v1/apps/coding/tasks", json={"instruction": " "}).status_code == 400
+    # 缺少 space_ids 与 files 时提前 400，避免创建「无文件可改」的空跑任务
+    missing = test_client.post("/v1/apps/coding/tasks", json={"instruction": "随便改改"})
+    assert missing.status_code == 400
+    assert missing.json()["error"]["code"] == "missing_files"
+    # files 绝对路径在 workdir 内自动归一化为相对路径，越界则提前 400（不调用 LLM）
+    outside = tmp_path / "outside.py"
+    outside.write_text("x = 1\n", encoding="utf-8")
+    out_of_root = test_client.post(
+        "/v1/apps/coding/tasks",
+        json={"instruction": "改一下", "files": [str(outside)], "workdir": str(project)},
+    )
+    assert out_of_root.status_code == 400
+    assert out_of_root.json()["error"]["code"] == "invalid_file_path"
+    inside = test_client.post(
+        "/v1/apps/coding/tasks",
+        json={
+            "instruction": "修复折扣方向：将 `price * (1 + rate)` 改为 `price * (1 - rate)`",
+            "files": [str(project / "app" / "discount.py")],
+            "workdir": str(project),
+            "require_approval": False,
+        },
+    )
+    assert inside.status_code == 200
+    inside_task = inside.json()
+    assert inside_task["input_params"]["files"] == ["app/discount.py"]
+    assert inside_task["status"] == "completed", inside_task.get("error_message")
 
 
 # ------------------------------------------------------------------ 任务通用端点

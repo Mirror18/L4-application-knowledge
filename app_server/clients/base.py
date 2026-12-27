@@ -63,10 +63,16 @@ class BaseHTTPClient:
             self._client = None
 
     @staticmethod
-    def trace_headers(trace_id: str | None, extra: dict[str, str] | None = None) -> dict[str, str]:
+    def trace_headers(
+        trace_id: str | None,
+        extra: dict[str, str] | None = None,
+        parent_span_id: str | None = None,
+    ) -> dict[str, str]:
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if trace_id:
             headers["X-Trace-Id"] = trace_id
+        if parent_span_id:
+            headers["X-Parent-Span-Id"] = parent_span_id
         if extra:
             headers.update(extra)
         return headers
@@ -80,17 +86,23 @@ class BaseHTTPClient:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         trace_id: str | None = None,
+        parent_span_id: str | None = None,
         timeout: float | None = None,
+        retry: bool | None = None,
     ) -> httpx.Response:
         """发送请求并处理重试。
 
-        网络错误、超时、429 与 5xx 会按指数退避重试至多 ``max_retries`` 次；
-        其余 4xx 直接抛 ``RemoteServiceError``。
+        默认只对幂等请求（GET / HEAD / OPTIONS）重试：这类请求在网络错误、超时、
+        429 与 5xx 时按指数退避重试至多 ``max_retries`` 次；POST 等非幂等请求默认不
+        自动重试（对话会重复计费、建任务会重复建单），如需重试显式传 ``retry=True``。
+        其余 4xx 直接抛 ``RemoteServiceError``，不重试。
         """
         url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
-        hdrs = self.trace_headers(trace_id, headers)
+        hdrs = self.trace_headers(trace_id, headers, parent_span_id)
         client = self._get_client()
-        attempts = self.max_retries + 1
+        if retry is None:
+            retry = method.upper() in {"GET", "HEAD", "OPTIONS"}
+        attempts = self.max_retries + 1 if retry else 1
         last_error: Exception | None = None
         last_response: httpx.Response | None = None
 

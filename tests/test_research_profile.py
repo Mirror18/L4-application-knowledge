@@ -23,6 +23,7 @@ from app_server.core.orchestrator import EventStream, TaskManager
 from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database
 from app_server.trace import Tracer
+from tests.fakes import FakeOrchestrator
 
 
 class ScriptedLLM:
@@ -36,7 +37,7 @@ class ScriptedLLM:
     async def aclose(self) -> None:
         return None
 
-    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None):
+    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None, trace_id=None, parent_span_id=None):
         prompt = messages[-1]["content"]
         self.prompts.append(prompt)
         if "[[PLAN_SUBQUESTIONS]]" in prompt:
@@ -80,7 +81,8 @@ async def _setup(*, report: str | None = None, search_provider: str = "local", t
     stream = EventStream()
     tracer = Tracer("/tmp/l4_test_traces")
     manager = TaskManager(
-        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer
+        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer,
+        orchestrator=FakeOrchestrator(),
     )
     manager.register_profile(
         "research", ResearchProfile(space_engine=engine, settings=settings, searcher=searcher)

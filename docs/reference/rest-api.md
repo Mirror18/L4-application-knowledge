@@ -51,7 +51,7 @@ pending ──▶ running ──┬──▶ completed
 {
   "version": "0.1.0",
   "llm_mode": "mock",
-  "sandbox_mode": "local",
+  "sandbox_mode": "l2",
   "search_provider": "local",
   "default_model": "qwen3-0.6b",
   "gateway_url": "http://127.0.0.1:8100/v1",
@@ -232,6 +232,8 @@ SSE 事件流（`text/event-stream`），见 `docs/reference/sse-protocol.md`。
 | `GET` | `/v1/apps/rag/threads` | 列出线程 |
 | `GET` | `/v1/apps/rag/threads/{thread_id}/messages` | 线程消息（不存在 404） |
 
+`POST /v1/apps/rag/query` 可带 `thread_id`：会校验线程存在（404 `thread_not_found`）、在 `space_ids` 为空时沿用线程的 `selected_space_ids`、把最近 10 条历史消息注入上下文，并把本轮 user / assistant 消息写入 `chat_messages`。
+
 ---
 
 ## 6. Research `/v1/apps/research`
@@ -278,6 +280,13 @@ SSE 事件流（`text/event-stream`），见 `docs/reference/sse-protocol.md`。
 ```
 
 响应：`TaskRead`；有补丁且 `require_approval=true` 时 `status="waiting_approval"`。
+
+输入校验：
+
+- `space_ids` 与 `files` 不能同时为空（400 `missing_files`），避免创建无文件可改的空跑任务；
+- `files` 支持代码空间内相对路径；提供 `workdir` 时也支持 workdir 内的绝对路径，服务端会归一化为相对路径；
+- workdir 不存在返回 400 `workdir_not_found`，文件越出 workdir 返回 400 `invalid_file_path`；
+- 显式 `files` 先从代码空间取原文，取不到时从 `workdir` 本地读取；两边都找不到则任务失败并提示导入空间或检查 workdir。
 
 ### `GET /v1/apps/coding/tasks/{task_id}/patches`
 补丁列表：`id / file_path / original_code_snippet / modified_code_snippet / unified_diff / sandbox_status / sandbox_output / retry_count / review_status / reviewer_comment`。

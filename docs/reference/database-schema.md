@@ -151,6 +151,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     total_cost_usd NUMERIC(10, 6) DEFAULT 0.0,
     latency_ms INTEGER DEFAULT 0,
     trace_id VARCHAR(64) NOT NULL,
+    span_id VARCHAR(64),                         -- L4 任务根 span（Trace 调用树）
+    l3_run_id VARCHAR(64),                       -- 对应 L3 工作流运行 ID（任务编排委托 L3）
     error_message TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     completed_at TIMESTAMP WITH TIME ZONE

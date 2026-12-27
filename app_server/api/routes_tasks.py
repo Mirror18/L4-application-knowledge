@@ -177,6 +177,8 @@ async def cancel_task(task_id: str, request: Request) -> Any:
         return bad_request(
             f"任务已处于终态 {task.status}，无法取消", code="invalid_transition"
         )
-    await state.task_manager._set_status(task_id, "cancelled")
-    state.task_manager.close_stream(task_id, event="done", data={"status": "cancelled"})
-    return {"id": task_id, "status": "cancelled"}
+    try:
+        updated = await state.task_manager.cancel_task(task_id)
+    except InvalidTransitionError as exc:
+        return bad_request(str(exc), code="invalid_transition")
+    return {"id": task_id, "status": updated.status}

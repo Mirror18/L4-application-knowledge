@@ -104,3 +104,9 @@
   新增 `AppHeader.vue` / `TaskResultCard.vue` / `TaskStatusBadge.vue` / `Toast.vue`；
   重写四个视图与 `EvidenceDrawer` / `StepTimeline` / `MarkdownView` / `DiffViewer` / `CostMetrics`，保留录屏脚本 DOM 锚点；
 - 验证：`npm run build`（vue-tsc + vite）通过；Playwright 真实浏览器四场景 + 任务历史 + 混合检索 + Esc/方向键抽屉 + 会话隔离，console error 0；后端 `pytest` 75 passed。
+
+- 联调修复：trace 中间件统一复用 `app_server.trace.new_trace_id`；全链路冒烟（L0–L4 + Trace）通过。
+
+- 架构审计修复：Coding Agent 支持 workdir 内绝对路径归一化与本地文件读取、缺 files/space 提前 400 并禁止空跑 completed；`scripts/smoke.sh` 增加第 9 步 Coding 端到端冒烟；L4 客户端仅对幂等 GET 重试、LLM 成本优先取 L1 `X-Cost-Usd`；`L2Sandbox` 无工具调用不再误判 passed 且透传 trace_id；RAG `thread_id` 多轮落地消息持久化；任务取消走状态机。单测 79 passed。
+
+- 架构重构（按重复功能下沉原则）：任务状态机/审批迁到 L3（`wf_l4_task` / `wf_l4_task_approval` + `/internal/orchestration/tasks/{execute,finalize}` 回调，新增 `L3TaskOrchestrator` 与 `l3_run_id`/`span_id` 字段）；删除 `LocalSandbox`，沙箱统一委托 L2 `test_runner` MCP；L4 全链路父 span 传播；单测 75 passed（`FakeOrchestrator`/`ContentSandbox` 测试替身），真实 L4→L3→L2→L1→L0 Coding+审批联调通过。

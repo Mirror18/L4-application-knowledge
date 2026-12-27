@@ -133,5 +133,5 @@ TaskManager / Runtime
 | 失败事件 | `grep '"status": "error"' traces/trace.jsonl` |
 | 任务 Token/成本 | `GET /v1/tasks/{id}` 或 SQLite `SELECT total_tokens, total_cost_usd FROM tasks WHERE id=...` |
 
-**已知边界**：L4 的 `cost_usd` 是基于单价的本地折算，可能与 L1 网关按真实后端价格计算的结果不同；
-两者以 L1 为准，L4 仅保证「Token 与耗时真实、成本口径透明」。
+**成本口径**：L4 优先读取 L1 非流式响应头 `X-Cost-Usd`（与 L1 `/admin/usage` 同源，避免两处维护单价表）；
+仅在网关未回传该头（如 Mock LLM 或旧版兼容网关）时回退本地单价折算。

@@ -16,7 +16,7 @@ from app_server.clients.l1_gateway import LLMResult
 from app_server.config import Settings
 from app_server.core.evidence import EvidenceCollector, VerificationReport, Verifier
 from app_server.core.models.evidence import EvidenceItem
-from app_server.core.models.ids import new_id
+from app_server.core.models.ids import new_id, new_span_id
 from app_server.core.orchestrator.event_stream import EventStream
 from app_server.core.orchestrator.state import TaskContext
 from app_server.core.store.db import Database
@@ -38,6 +38,7 @@ class StepHandle:
     cost_usd: float = 0.0
     latency_ms: int = 0
     status: str = "running"
+    span_id: str = ""
 
     def set_output(self, **fields: Any) -> None:
         self.output_payload.update(fields)
@@ -70,6 +71,8 @@ class Runtime:
             database=database
         )
         self.context.evidence = self.collector
+        if not self.context.span_id:
+            self.context.span_id = new_span_id()
         self.verifier = Verifier(self.collector)
         self._step_stack: list[StepHandle] = []
 
@@ -95,6 +98,8 @@ class Runtime:
         name: str,
         *,
         kind: str = "app_task",
+        span_id: str | None = None,
+        parent_id: str | None = None,
         model: str | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
@@ -109,6 +114,8 @@ class Runtime:
             trace_id=self.trace_id,
             name=name,
             kind=kind,
+            span_id=span_id,
+            parent_id=parent_id,
             model=model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -141,6 +148,7 @@ class Runtime:
             step_type=step_type,
             step_index=step_index,
             input_payload=dict(input_payload or {}),
+            span_id=new_span_id(),
         )
         async with self.database.session() as session:
             repos = Repositories(session)
@@ -176,6 +184,8 @@ class Runtime:
             self.trace(
                 name,
                 kind="tool",
+                span_id=handle.span_id,
+                parent_id=self.context.span_id,
                 latency_ms=handle.latency_ms,
                 status="error",
                 error=str(exc),
@@ -190,6 +200,8 @@ class Runtime:
             self.trace(
                 name,
                 kind="tool",
+                span_id=handle.span_id,
+                parent_id=self.context.span_id,
                 latency_ms=handle.latency_ms,
                 status="ok",
                 attrs={"step_id": step_id, "step_type": step_type},
@@ -238,12 +250,17 @@ class Runtime:
         step_name: str = "llm",
     ) -> LLMResult:
         """调用 L1（或 Mock）并汇总用量、发布指标事件、写 Trace。"""
+        llm_span_id = new_span_id()
+        llm_parent_id = (
+            self.current_step.span_id if self.current_step is not None else self.context.span_id
+        )
         result = await self.clients.llm.chat(
             messages,
             model=model or self.settings.default_model,
             temperature=temperature,
             max_tokens=max_tokens,
             trace_id=self.trace_id,
+            parent_span_id=llm_span_id,
         )
         self.context.record_usage(
             prompt_tokens=result.prompt_tokens,
@@ -268,6 +285,8 @@ class Runtime:
         self.trace(
             step_name,
             kind="llm",
+            span_id=llm_span_id,
+            parent_id=llm_parent_id,
             model=result.model,
             input_tokens=result.prompt_tokens,
             output_tokens=result.completion_tokens,

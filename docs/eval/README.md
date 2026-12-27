@@ -64,4 +64,4 @@ export AICODING_DEFAULT_MODEL=qwen3-0.6b
 - L1 网关（`:8100`）需可达且 `AICODING_GATEWAY_KEY` 有效；
 - 本仓库不包含 L0/L1/L2/L3 源码，评测脚本默认 `search_provider=local`（用本地
   `web_snapshot` 空间语料，不依赖外网）；联网搜索可用 `AICODING_SEARCH_PROVIDER=duckduckgo` 验证；
-- Coding 用例使用本地子进程沙箱（`LocalSandbox`），需要 `pytest` 可执行（虚拟环境已装）。
+- Coding 用例的测试沙箱已统一委托 L2（`test_runner` MCP 工具）；离线评测脚本使用内容判定替身。

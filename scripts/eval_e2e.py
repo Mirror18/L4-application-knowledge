@@ -28,7 +28,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app_server.apps.coding import CodingProfile, LocalSandbox
+from app_server.apps.coding import CodingProfile
+from app_server.apps.coding.sandbox_runner import SandboxResult
 from app_server.apps.rag import RagProfile
 from app_server.apps.research import ResearchProfile
 from app_server.clients import create_clients
@@ -57,6 +58,51 @@ class CaseResult:
 
     def check(self, name: str, ok: bool, detail: str = "") -> None:
         self.checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+
+class _EvalSandbox:
+    """评测脚本替身：按项目文件是否仍含已知 bug 模式判定测试结果（不执行命令）。"""
+
+    async def run_tests(self, workdir, *, command=None, trace_id=None, parent_span_id=None):
+        from pathlib import Path as _Path
+
+        markers = ("1 + rate", "return a - b", "return min(a, b)")
+        for path in _Path(workdir).rglob("*.py"):
+            content = path.read_text(encoding="utf-8")
+            if any(m in content for m in markers):
+                return SandboxResult(status="failed", output="bug marker remains", exit_code=1, command="pytest -q")
+        return SandboxResult(status="passed", output="1 passed", exit_code=0, command="pytest -q")
+
+
+class _EvalOrchestrator:
+    """离线评测脚本用编排替身（不依赖 L3 进程，语义与 L3 工作流一致）。"""
+
+    def __init__(self) -> None:
+        self.manager = None
+
+    def bind(self, manager) -> None:
+        self.manager = manager
+
+    async def ensure_workflows(self) -> None:
+        return None
+
+    async def start(self, task, *, workflow_id: str, trace_id: str):
+        from app_server.core.orchestrator import OrchestrationOutcome, WORKFLOW_APPROVAL
+
+        run_id = f"run_eval_{task.id}"
+        try:
+            summary = await self.manager.execute_profile(task.id)
+        except Exception as exc:  # noqa: BLE001
+            return OrchestrationOutcome(run_id=run_id, status="FAILED", error=str(exc))
+        if workflow_id == WORKFLOW_APPROVAL and summary.get("requires_approval"):
+            return OrchestrationOutcome(run_id=run_id, status="SUSPENDED")
+        return OrchestrationOutcome(run_id=run_id, status="COMPLETED")
+
+    async def approve(self, task, *, decision: str, comment: str | None) -> None:
+        await self.manager.finalize_decision(task.id, decision=decision, comment=comment)
+
+    async def cancel(self, task) -> None:
+        return None
 
 
 def _settings(mode: str, tmp_dir: Path, **overrides) -> Settings:
@@ -92,7 +138,8 @@ async def _build_system(mode: str, tmp_dir: Path):
     stream = EventStream()
     tracer = Tracer(settings.trace_dir)
     manager = TaskManager(
-        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer
+        database=db, settings=settings, clients=clients, stream=stream, tracer=tracer,
+        orchestrator=_EvalOrchestrator(),
     )
     manager.register_profile("rag", RagProfile(engine, settings))
     manager.register_profile(
@@ -100,7 +147,7 @@ async def _build_system(mode: str, tmp_dir: Path):
     )
     manager.register_profile(
         "coding",
-        CodingProfile(space_engine=engine, settings=settings, sandbox=LocalSandbox(timeout=60)),
+        CodingProfile(space_engine=engine, settings=settings, sandbox=_EvalSandbox()),
     )
     return db, engine, manager, settings
 

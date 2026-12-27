@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -12,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app_server.api import (
     routes_coding,
+    routes_internal,
     routes_rag,
     routes_research,
     routes_spaces,
@@ -31,10 +31,18 @@ from app_server.trace import Tracer
 
 
 def _new_trace_id() -> str:
-    return f"tr_{uuid.uuid4().hex[:12]}"
+    """与 `app_server.trace.new_trace_id` 保持同一格式，避免 L4 内部两套 trace_id 形态。"""
+    from app_server.trace import new_trace_id
+
+    return new_trace_id()
 
 
-async def _build_state(settings: Settings) -> AppState:
+async def _build_state(
+    settings: Settings,
+    *,
+    orchestrator: Any = None,
+    coding_sandbox: Any = None,
+) -> AppState:
     """构造运行时状态：数据库、空间引擎、客户端、任务管理器与三大 Profile。"""
     ensure_runtime_dirs(settings)
     database = create_database(settings.database_url)
@@ -49,13 +57,17 @@ async def _build_state(settings: Settings) -> AppState:
         clients=clients,
         stream=stream,
         tracer=tracer,
+        orchestrator=orchestrator,
     )
     task_manager.register_profile("rag", RagProfile(space_engine, settings))
     task_manager.register_profile(
         "research", ResearchProfile(space_engine=space_engine, settings=settings)
     )
     task_manager.register_profile(
-        "coding", CodingProfile(space_engine=space_engine, settings=settings)
+        "coding",
+        CodingProfile(
+            space_engine=space_engine, settings=settings, sandbox=coding_sandbox
+        ),
     )
     return AppState(
         settings=settings,
@@ -68,18 +80,28 @@ async def _build_state(settings: Settings) -> AppState:
     )
 
 
-def create_app(settings: Settings | None = None, *, state: AppState | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    state: AppState | None = None,
+    orchestrator: Any = None,
+    coding_sandbox: Any = None,
+) -> FastAPI:
     """创建 FastAPI 应用。
 
     Args:
         settings: 可选配置（缺省从环境变量加载）。
         state: 可选注入的 `AppState`（测试用）。
+        orchestrator: 可选注入任务编排器（测试替身；缺省走 L3 工作流编排）。
+        coding_sandbox: 可选注入 Coding 沙箱替身（测试用；缺省委托 L2 test_runner）。
     """
     resolved_settings = settings or load_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        runtime = state or await _build_state(resolved_settings)
+        runtime = state or await _build_state(
+            resolved_settings, orchestrator=orchestrator, coding_sandbox=coding_sandbox
+        )
         app.state.runtime = runtime
         try:
             yield
@@ -170,6 +192,7 @@ def create_app(settings: Settings | None = None, *, state: AppState | None = Non
         return result
 
     app.include_router(routes_spaces.router)
+    app.include_router(routes_internal.router)
     app.include_router(routes_tasks.router)
     app.include_router(routes_rag.router)
     app.include_router(routes_research.router)

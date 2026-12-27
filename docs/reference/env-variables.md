@@ -35,7 +35,8 @@
 | 变量 | 默认值 | 可选值 | 说明 |
 |---|---|---|---|
 | `AICODING_LLM_MODE` | `l1` | `l1` / `mock` | `l1` 调用真实 L1 网关；`mock` 使用内置 `MockLLMClient`（离线演示/测试） |
-| `AICODING_SANDBOX_MODE` | `local` | `local` / `l2` | `local` 本地子进程沙箱；`l2` 委托 L2 Agent 运行时 |
+| `AICODING_SANDBOX_MODE` | `l2` | 仅 `l2` | 统一委托 L2 Agent 运行时（`test_runner` MCP 工具）执行测试沙箱 |
+| `AICODING_L4_CALLBACK_URL` | `http://127.0.0.1:8400` | http(s) URL | L3 编排回调 L4 内部执行/审批落定端点的地址（容器/异机部署时需设为 L3 可达地址） |
 | `AICODING_SEARCH_PROVIDER` | `auto` | `auto` / `local` / `duckduckgo` | Research 搜索提供者：`auto` 先联网后本地快照 |
 
 ---
@@ -45,7 +46,7 @@
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `AICODING_REQUEST_TIMEOUT` | `120.0` | 调用下层的 HTTP 超时（秒） |
-| `AICODING_MAX_RETRIES` | `3` | 网络错误 / 429 / 5xx 的最大重试次数（指数退避） |
+| `AICODING_MAX_RETRIES` | `3` | 仅对幂等请求（GET/HEAD/OPTIONS）在网络错误 / 429 / 5xx 时指数退避重试；对话、建任务、审批等 POST 不自动重试，避免重复计费或重复任务 |
 | `AICODING_RETRY_BACKOFF` | `0.2` | 首次退避秒数（每次 ×2，上限 5s） |
 | `AICODING_WEB_FETCH_TIMEOUT` | `15.0` | 网页抓取超时（秒） |
 | `AICODING_WEB_FETCH_MAX_BYTES` | `2000000` | 网页响应最大字节数 |
@@ -74,7 +75,7 @@
 | `AICODING_PRICE_OUTPUT_PER_1M_USD` | `0.0` | 输出 Token 单价（USD / 1M tokens） |
 | `AICODING_USD_TO_RMB_RATE` | `7.2` | 美元兑人民币汇率（前端成本看板折算 ¥） |
 
-> 真实计费以 L1 网关 `/admin/usage`、`/admin/costs` 为准；L4 侧仅按单价做本地折算展示。
+> 真实计费以 L1 网关 `/admin/usage`、`/admin/costs` 为准；L4 优先使用 L1 非流式响应头 `X-Cost-Usd`，仅在网关未回传时按本地单价做兜底折算。
 
 ---
 
