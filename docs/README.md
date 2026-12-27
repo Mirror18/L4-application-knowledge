@@ -61,6 +61,7 @@
 - [多知识空间路由与 Dense+BM25 混合重排](explanation/multi-space-retrieval.md)：空间语义路由打分、行对齐切片、哈希向量与 BM25 融合。
 - [Trace 因果树与计费核算体系](explanation/trace-and-cost-topology.md)：X-Trace-Id 传播、L4 事件清单、用量三层汇总与前端看板。
 - [前端设计架构](explanation/frontend-design-architecture.md)：信息架构、设计令牌与状态语义、按 AppType 隔离的单一任务运行时与 SSE 幂等归约、组件边界与验收清单。
+- [测试设计与测试目录架构](explanation/testing-architecture.md)：测试分层、l4_test + pgvector 隔离、fake 替身与各 Profile 测试覆盖。
 
 ## 5. 项目过程与验收文档
 
