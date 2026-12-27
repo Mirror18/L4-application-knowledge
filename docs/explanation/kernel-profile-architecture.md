@@ -59,3 +59,50 @@
 1. **极速扩展**：未来若要增加第四个应用（例如自动化数据分析 Agent），只需增加一个 `DataAppProfile`，直接复用底层的空间索引、证据溯源和任务状态机；
 2. **一致的前端体验**：前端只需开发一套 `EvidenceDrawer`（证据抽屉）和 `CostMetrics`（成本卡片），三大应用通用；
 3. **零烟囱、高可测**：核心存储、检索和 Trace 在单测中一次性验证完毕，各应用 Profile 单测仅覆盖自身推演逻辑。
+
+---
+
+## 四、内核能力边界与待补充清单
+
+> 口径：本节回答「L4 内核现在能做什么、哪些是刻意留白、哪些是下一步该补的」，
+> 便于评估内核是否足以支撑新应用，以及替换成熟组件时该动哪一层。
+> 内核代码位于 `app_server/core/`（约 3900 行）；跨层替换方案见仓库根 `docs/layer-replacement-guide.md` §6。
+
+### 1. 已具备的内核能力
+
+| 内核部件 | 位置 | 能力 | 边界说明 |
+|---|---|---|---|
+| 知识空间 | `core/spaces/engine.py` | 空间 CRUD、文档/代码/目录入库、切块、`content_hash` 去重、`reindex`、`tenant_id`/`is_public` | 只处理纯文本；多租户仅落字段不做强制隔离 |
+| 混合检索 | `core/spaces/engine.py` | pgvector HNSW（Dense）+ BM25，两路 min-max 归一化后 0.5/0.5 加权融合 | 融合权重固定；无 rerank / 查询改写 / 检索缓存 |
+| 嵌入 | `core/spaces/embeddings.py` | 本地 256 维 blake2b 哈希向量（Hashing Trick），不依赖外部服务 | **非语义向量**，Dense 路实际退化为词面近似；维度被 `config.py` 强校验为 256 |
+| 证据池 | `core/evidence/collector.py` | 稳定 `[n]` 编号、内存+DB 双写、原文只增不改、`render_context()` 供提示词渲染 | `render_context` 只按字符截断，无 token 预算 |
+| 反幻觉校验 | `core/evidence/verifier.py` | 校验 `[n]` 是否有证据背书、代码 `path:line` 是否落在证据行号内 | **格式级校验**，不判定论断与证据是否语义蕴含 |
+| 任务运行时 | `core/orchestrator/runtime.py` | 步骤生命周期、用量汇总、Trace 落盘、证据/校验门面、SSE 广播 | 通过 `TaskOrchestrator` 端口对接编排后端 |
+| 任务门面与事件流 | `core/orchestrator/task_manager.py`、`event_stream.py` | 任务 CRUD、状态委托编排层、SSE 订阅与历史回放（可选 RabbitMQ 跨节点） | 单进程内存事件流，历史环形缓冲上限 500 条 |
+| 存储与客户端 | `core/store/`、`clients/` | SQLAlchemy async PG（10 张表）、L1/L2/L3 契约客户端 + `MockLLMClient` | 无跨层 import，客户端协议可替换 |
+
+**结论**：对当前三大 Profile（RAG / Deep Research / Coding）的最小 MVP，内核**够用**——入库→检索→证据→LLM→校验→引用→SSE→成本/Trace 链路闭合，且编排/模型/沙箱均为可替换端口。
+
+### 2. 待补充（按影响排序）
+
+| 优先级 | 缺口 | 现状 | 建议 |
+|---|---|---|---|
+| P1 | **嵌入不是语义向量** | 哈希向量；`embedding_dim` 硬校验 `== 256` 且与 `vector(256)` schema 绑死 | 抽 `EmbeddingProvider` 端口：保留哈希实现作离线兜底，可切 BGE / L0 `/v1/embeddings` / 云端 API；维度改为迁移可配 |
+| P1 | **缺上下文预算管理** | 证据只按 `max_chars` 截断；RAG 历史固定取最近 10 条；无按模型窗口分摊 | Runtime 层加 `BudgetedContext`：按模型窗口与 L1 返回 usage 分配 system/证据/历史/输出预算 |
+| P2 | **检索策略不可调** | 融合权重写死 0.5/0.5；无 reranker、无查询改写、无检索缓存 | 把权重、reranker、元数据过滤做成 `SpaceEngine` 可选策略参数，Profile 不改 |
+| P2 | **校验只到格式级** | 只核验引用编号与代码行号存在性，不核验语义蕴含 | 保留格式校验为必做层，新增可选 `EntailmentVerifier` 端口（LLM/NLI 判定）；文档与指标口径需区分「引用正确率」与「事实正确率」 |
+| P3 | 多租户强制隔离 | `tenant_id` 字段存在但 API 不鉴权（当前仅 L1 做鉴权） | 属后续迭代，需另立鉴权体系时一并做 |
+| P3 | 长期/会话记忆 | 只有 `chat_threads` + 最近 10 条消息，无摘要记忆 | 与 L2 的记忆能力边界对齐后再做 |
+| P3 | 多模态 | `chunk_text`/`tokenize` 只处理纯文本，无 PDF/图片解析 | 属后续迭代，可接成熟解析器 |
+| P3 | 第四类应用 DSL | 新增应用需代码级 `register_profile()` | BOUNDARY 已标为后续迭代 |
+
+### 3. 替换成熟组件时该动哪里
+
+| 部件 | 替换入口 | 注意 |
+|---|---|---|
+| 嵌入 | `core/spaces/embeddings.py::embed_text()` | 需同步处理 `vector(256)` schema 与 pgvector 列维度 |
+| 检索 | `core/spaces/engine.py::search()` | 保持 `RetrievedChunk` 返回契约（含 `dense_score`/`bm25_score`/`score`） |
+| 校验 | `core/evidence/verifier.py::Verifier` | 保持 `VerificationReport` 结构，前端证据抽屉依赖 |
+| 编排 | `core/orchestrator/port.py` + 适配器 | 换引擎只加适配器，`TaskManager`/Profile 不动 |
+| 模型/计费 | `clients/l1_gateway.py`（`LLMClient` 协议） | 委托 L1，随 L1 一并替换 |
+| 沙箱 | `apps/coding/sandbox_runner.py` | 受 `AICODING_SANDBOX_TOOL` 配置约束 |

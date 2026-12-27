@@ -56,7 +56,7 @@
 
 适合深入理解系统原理与算法选型：
 
-- [为什么采用 Kernel-Profile 统一架构？](explanation/kernel-profile-architecture.md)：分析 Deep Research、Coding Agent 与 RAG 的技术同构性。
+- [为什么采用 Kernel-Profile 统一架构？](explanation/kernel-profile-architecture.md)：分析 Deep Research、Coding Agent 与 RAG 的技术同构性，以及内核能力边界与待补充清单（第四节）。
 - [反幻觉证据溯源设计机制](explanation/hallucination-and-citation.md)：三层防线（不可篡改证据池 / Prompt 契约 / Verifier 二阶校验）与边界。
 - [多知识空间路由与 Dense+BM25 混合重排](explanation/multi-space-retrieval.md)：空间语义路由打分、行对齐切片、哈希向量与 BM25 融合。
 - [Trace 因果树与计费核算体系](explanation/trace-and-cost-topology.md)：X-Trace-Id 传播、L4 事件清单、用量三层汇总与前端看板。
