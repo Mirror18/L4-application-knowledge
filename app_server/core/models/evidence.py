@@ -23,4 +23,6 @@ class Citation(BaseModel):
     citation_index: int
     claim_text: Optional[str] = None
     is_verified: bool = True
+    claim_supported: Optional[bool] = None
+    entailment: Optional[dict[str, Any]] = None
     evidence: Optional[EvidenceItem] = None

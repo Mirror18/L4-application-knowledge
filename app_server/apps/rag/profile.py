@@ -9,7 +9,7 @@ from app_server.apps.base import (
     build_evidence_prompt,
     citations_from_report,
 )
-from app_server.apps.rag.router import route_spaces
+from app_server.apps.rag.router import route_spaces_async
 from app_server.core.models.space import SpaceRead
 from app_server.core.orchestrator.runtime import Runtime
 from app_server.core.orchestrator.task_manager import ProfileResult
@@ -58,7 +58,9 @@ class RagProfile:
             for space in all_spaces
             if space.is_public or space.tenant_id == tenant_id
         ]
-        routed = route_spaces(query, visible, dim=self.settings.embedding_dim)
+        routed = await route_spaces_async(
+            query, visible, embedding_provider=self.space_engine.embedding_provider
+        )
         return [item.space for item in routed if item.score > 0.01]
 
     async def _load_history(self, runtime: Runtime, thread_id: str | None) -> list[dict[str, str]]:
@@ -171,10 +173,14 @@ class RagProfile:
 
         # 步骤 3：带引用生成
         async with runtime.step("生成回答", "synthesis") as step:
-            evidence_block = build_evidence_prompt(runtime.collector)
+            budget = await runtime.prepare_budget()
+            trimmed_history = budget.trim_history(history)
+            evidence_block = budget.trim_evidence(
+                lambda max_chars: build_evidence_prompt(runtime.collector, max_chars=max_chars)
+            )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                *history,
+                *trimmed_history,
                 {
                     "role": "user",
                     "content": (
@@ -189,12 +195,14 @@ class RagProfile:
 
         # 步骤 4：反幻觉校验与净化
         async with runtime.step("反幻觉校验", "verification") as step:
-            cleaned, report = runtime.sanitize(raw_answer)
+            cleaned, report = await runtime.verify_and_sanitize(raw_answer)
             final_answer = append_unverified_marker(cleaned, report)
             step.set_output(
                 verified=report.verified,
                 unverified_indices=report.unverified_indices,
                 citation_count=len(report.citations),
+                entailment_degraded=report.entailment_degraded,
+                degraded=list(runtime.degradation),
             )
 
         citations = citations_from_report(report, verified_only=False)

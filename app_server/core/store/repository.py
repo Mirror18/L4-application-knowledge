@@ -70,6 +70,8 @@ def citation_to_model(row: CitationRow, evidence: EvidenceRow | None = None) -> 
         citation_index=row.citation_index,
         claim_text=row.claim_text,
         is_verified=row.is_verified,
+        claim_supported=row.claim_supported,
+        entailment=row.entailment,
         evidence=evidence_to_item(evidence) if evidence is not None else None,
     )
 
@@ -108,6 +110,7 @@ def task_to_read(row: TaskRow, citations: list[Citation] | None = None) -> TaskR
         span_id=row.span_id,
         l3_run_id=row.l3_run_id,
         error_message=row.error_message,
+        degraded=list(row.degraded or []),
         created_at=row.created_at,
         completed_at=row.completed_at,
         citations=citations or [],
@@ -546,6 +549,8 @@ class TaskRepository:
                 existing.evidence_id = item["evidence_id"]
                 existing.claim_text = item.get("claim_text")
                 existing.is_verified = bool(item.get("is_verified", True))
+                existing.claim_supported = item.get("claim_supported")
+                existing.entailment = item.get("entailment")
                 await self.session.flush()
                 ev = await self.session.get(EvidenceRow, existing.evidence_id)
                 created.append(citation_to_model(existing, ev))
@@ -557,6 +562,8 @@ class TaskRepository:
                 citation_index=index,
                 claim_text=item.get("claim_text"),
                 is_verified=bool(item.get("is_verified", True)),
+                claim_supported=item.get("claim_supported"),
+                entailment=item.get("entailment"),
                 created_at=utcnow(),
             )
             self.session.add(row)

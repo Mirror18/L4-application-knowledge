@@ -33,6 +33,9 @@ class CitationVerification:
     reason: str = ""
     claim_text: str | None = None
     evidence: dict[str, Any] | None = None
+    # 语义层结果（可选）：是否被证据支持；None 表示未做语义校验
+    claim_supported: bool | None = None
+    entailment: dict[str, Any] | None = None
 
 
 @dataclass
@@ -44,6 +47,9 @@ class VerificationReport:
     unverified_indices: list[int] = field(default_factory=list)
     unused_indices: list[int] = field(default_factory=list)
     invalid_code_refs: list[dict[str, Any]] = field(default_factory=list)
+    # 语义校验降级标记（True 表示本次只做了格式层）
+    entailment_degraded: bool = False
+    entailment_reason: str = ""
 
     @property
     def verified_citations(self) -> list[CitationVerification]:
@@ -63,12 +69,16 @@ class VerificationReport:
                     "verified": c.verified,
                     "reason": c.reason,
                     "claim_text": c.claim_text,
+                    "claim_supported": c.claim_supported,
+                    "entailment": c.entailment,
                 }
                 for c in self.citations
             ],
             "unverified_indices": self.unverified_indices,
             "unused_indices": self.unused_indices,
             "invalid_code_refs": self.invalid_code_refs,
+            "entailment_degraded": self.entailment_degraded,
+            "entailment_reason": self.entailment_reason,
         }
 
 

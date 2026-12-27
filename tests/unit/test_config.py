@@ -23,10 +23,12 @@ def test_database_url_must_be_postgresql() -> None:
         Settings(database_url="sqlite+aiosqlite:///./x.db")
 
 
-def test_embedding_dim_must_align_pgvector_schema() -> None:
-    with pytest.raises(ValueError):
-        Settings(embedding_dim=64)
+def test_embedding_dim_is_configurable() -> None:
+    # 维度随 embedding 模型可配（pgvector 列不再钉死 vector(256)）
+    assert Settings(embedding_dim=64).embedding_dim == 64
     assert Settings(embedding_dim=256).embedding_dim == 256
+    with pytest.raises(ValueError):
+        Settings(embedding_dim=0)
 
 
 def test_env_override_uses_layer_specific_name(monkeypatch: pytest.MonkeyPatch) -> None:

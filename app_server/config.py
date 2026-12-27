@@ -126,9 +126,25 @@ class Settings(BaseModel):
     chunk_size: int = Field(default=800)
     chunk_overlap: int = Field(default=100)
     embedding_dim: int = Field(default=256)
+    embedding_model: str = Field(default="")
+    embedding_provider: Literal["l1", "hash"] = Field(default="l1")
+    allow_hash_fallback: bool = Field(default=False)
+    embedding_batch_size: int = Field(default=32)
     retrieval_top_k: int = Field(default=6)
     bm25_k1: float = Field(default=1.5)
     bm25_b: float = Field(default=0.75)
+    # 检索策略（默认行为与旧版一致）
+    dense_weight: float = Field(default=0.5)
+    bm25_weight: float = Field(default=0.5)
+    rerank_enabled: bool = Field(default=False)
+    rerank_model: str = Field(default="")
+    rerank_recall_multiplier: int = Field(default=3)
+    # 上下文预算
+    model_context_window: int = Field(default=0)
+    tokenizer_mode: Literal["l1", "local"] = Field(default="local")
+    # 语义校验
+    verify_mode: Literal["format", "nli"] = Field(default="nli")
+    nli_threshold: float = Field(default=0.5)
 
     @field_validator("database_url")
     @classmethod
@@ -145,8 +161,8 @@ class Settings(BaseModel):
     @field_validator("embedding_dim")
     @classmethod
     def _check_embedding_dim(cls, value: int) -> int:
-        if value != 256:
-            raise ValueError("embedding_dim 必须为 256（与 pgvector vector(256) schema 对齐）")
+        if value <= 0:
+            raise ValueError("embedding_dim 必须为正整数")
         return value
 
     # 联网抓取
@@ -194,9 +210,24 @@ def load_settings() -> Settings:
         chunk_size=_env_int("AICODING_CHUNK_SIZE", 800),
         chunk_overlap=_env_int("AICODING_CHUNK_OVERLAP", 100),
         embedding_dim=_env_int("AICODING_EMBEDDING_DIM", 256),
+        embedding_model=_env("AICODING_EMBEDDING_MODEL", ""),
+        embedding_provider=_env("AICODING_EMBEDDING_PROVIDER", "l1"),  # type: ignore[arg-type]
+        allow_hash_fallback=_env("AICODING_ALLOW_HASH_FALLBACK", "false").lower()
+        in ("1", "true", "yes"),
+        embedding_batch_size=_env_int("AICODING_EMBEDDING_BATCH_SIZE", 32),
         retrieval_top_k=_env_int("AICODING_RETRIEVAL_TOP_K", 6),
         bm25_k1=_env_float("AICODING_BM25_K1", 1.5),
         bm25_b=_env_float("AICODING_BM25_B", 0.75),
+        dense_weight=_env_float("AICODING_DENSE_WEIGHT", 0.5),
+        bm25_weight=_env_float("AICODING_BM25_WEIGHT", 0.5),
+        rerank_enabled=_env("AICODING_RERANK_ENABLED", "false").lower()
+        in ("1", "true", "yes"),
+        rerank_model=_env("AICODING_RERANK_MODEL", ""),
+        rerank_recall_multiplier=_env_int("AICODING_RERANK_RECALL_MULTIPLIER", 3),
+        model_context_window=_env_int("AICODING_MODEL_CONTEXT_WINDOW", 0),
+        tokenizer_mode=_env("AICODING_TOKENIZER_MODE", "local"),  # type: ignore[arg-type]
+        verify_mode=_env("AICODING_VERIFY_MODE", "nli"),  # type: ignore[arg-type]
+        nli_threshold=_env_float("AICODING_NLI_THRESHOLD", 0.5),
         web_fetch_timeout_seconds=_env_float("AICODING_WEB_FETCH_TIMEOUT", 15.0),
         web_fetch_max_bytes=_env_int("AICODING_WEB_FETCH_MAX_BYTES", 2_000_000),
         web_fetch_max_chars=_env_int("AICODING_WEB_FETCH_MAX_CHARS", 20_000),

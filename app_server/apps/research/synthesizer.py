@@ -66,7 +66,7 @@ class ReportSynthesizer:
             messages, temperature=0.2, max_tokens=1800, step_name="synthesize_report"
         )
         raw = result.content
-        cleaned, report = runtime.sanitize(raw)
+        cleaned, report = await runtime.verify_and_sanitize(raw)
         final_text = append_unverified_marker(cleaned, report)
         return {
             "report": final_text,

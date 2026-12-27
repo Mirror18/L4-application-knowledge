@@ -17,7 +17,7 @@ os.environ.setdefault("AICODING_L4_DATABASE_URL", TEST_DATABASE_URL)
 os.environ.setdefault("AICODING_L4_DB_SCHEMA", TEST_SCHEMA)
 os.environ.pop("AICODING_RABBITMQ_URL", None)
 os.environ.pop("AICODING_MQ_URL", None)
-MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "V1__init_schema.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
 _TABLES = (
     "chat_messages",
@@ -43,11 +43,12 @@ async def _ensure_schema() -> None:
         await conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{TEST_SCHEMA}"')
         for table in _TABLES:
             await conn.execute(f'DROP TABLE IF EXISTS "{TEST_SCHEMA}".{table} CASCADE')
-        sql = MIGRATION.read_text(encoding="utf-8").replace("l4.", f"{TEST_SCHEMA}.")
-        for statement in sql.split(";"):
-            stmt = statement.strip()
-            if stmt:
-                await conn.execute(stmt)
+        for migration in sorted(MIGRATIONS_DIR.glob("V*__*.sql")):
+            sql = migration.read_text(encoding="utf-8").replace("l4.", f"{TEST_SCHEMA}.")
+            for statement in sql.split(";"):
+                stmt = statement.strip()
+                if stmt:
+                    await conn.execute(stmt)
     finally:
         await conn.close()
 

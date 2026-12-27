@@ -48,8 +48,8 @@ async def _build_state(
     ensure_runtime_dirs(settings)
     database = create_database(settings.database_url, schema=settings.db_schema)
     await database.init()
-    space_engine = SpaceEngine(database, settings)
     clients = create_clients(settings)
+    space_engine = SpaceEngine(database, settings, llm_client=clients.l1 or clients.llm)
     stream = EventStream()
     messaging: RabbitMQEventBus | None = None
     if settings.mq_url:

@@ -14,7 +14,14 @@ from typing import Any, AsyncIterator
 from app_server.clients import ServiceClients
 from app_server.clients.l1_gateway import LLMResult
 from app_server.config import Settings
-from app_server.core.evidence import EvidenceCollector, VerificationReport, Verifier
+from app_server.core.context_budget import BudgetedContext, build_budget
+from app_server.core.evidence import (
+    EvidenceCollector,
+    NLIVerifier,
+    VerificationReport,
+    Verifier,
+)
+from app_server.core.evidence.entailment import apply_entailment
 from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.ids import new_id, new_span_id
 from app_server.core.orchestrator.event_stream import EventStream
@@ -75,6 +82,61 @@ class Runtime:
             self.context.span_id = new_span_id()
         self.verifier = Verifier(self.collector)
         self._step_stack: list[StepHandle] = []
+        # 模型能力（延迟探测）：context_window 由 L1 `/models` 提供，缺失时走配置/默认降级
+        self._model_capability: dict[str, Any] | None = None
+        self._capability_checked = False
+        # 本次任务内累积的降级记录（写入步骤/任务 extras）
+        self.degradation: list[dict[str, str]] = []
+        self.budget: BudgetedContext | None = None
+        # 语义校验器（NLI 默认开启；格式层仍由 self.verifier 必做）
+        self.entailment_verifier = None
+
+    # ------------------------------------------------------------------ 能力探测
+
+    async def ensure_model_capability(self) -> dict[str, Any]:
+        """探测模型能力（context_window / max_output_tokens），缺失时显式降级。"""
+        if self._capability_checked:
+            return self._model_capability or {}
+        self._capability_checked = True
+        catalog: list[dict[str, Any]] = []
+        l1 = getattr(self.clients, "l1", None) or self.clients.llm
+        try:
+            if hasattr(l1, "model_catalog"):
+                catalog = await l1.model_catalog(trace_id=self.trace_id)
+        except Exception as exc:  # noqa: BLE001 - 能力探测失败不阻断主流程
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "model_capability_probe_failed event=degrade component=context_budget "
+                "reason=%s fallback=config_or_default trace_id=%s",
+                str(exc)[:200],
+                self.trace_id,
+            )
+        model = self.settings.default_model
+        self._model_capability = next(
+            (item for item in catalog if str(item.get("id")) == model), {}
+        )
+        return self._model_capability
+
+    async def prepare_budget(self, *, max_tokens: int | None = None) -> BudgetedContext:
+        """构造上下文预算（读 L1 模型窗口，缺失则用配置/默认值并记降级）。"""
+        capability = await self.ensure_model_capability()
+        budget = build_budget(
+            context_window=capability.get("context_length"),
+            max_tokens=max_tokens,
+            settings=self.settings,
+        )
+        self.budget = budget
+        self._record_degradation(budget.degraded)
+        return budget
+
+    def _record_degradation(self, entries: list[dict[str, str]]) -> None:
+        for entry in entries:
+            if entry not in self.degradation:
+                self.degradation.append(entry)
+        # 同步到上下文，供 TaskManager 落库（tasks.degraded）
+        self.context.extras["degraded"] = list(self.degradation)
+        self.emit("degraded", {"entries": list(self.degradation)})
 
     # ------------------------------------------------------------------ 基础
 
@@ -254,6 +316,8 @@ class Runtime:
         llm_parent_id = (
             self.current_step.span_id if self.current_step is not None else self.context.span_id
         )
+        budget = self.budget or await self.prepare_budget(max_tokens=max_tokens)
+        estimated = sum(budget.count(str(m.get("content") or "")) for m in messages)
         result = await self.clients.llm.chat(
             messages,
             model=model or self.settings.default_model,
@@ -262,6 +326,9 @@ class Runtime:
             trace_id=self.trace_id,
             parent_span_id=llm_span_id,
         )
+        # 用 L1 返回的实际 prompt_tokens 校准下一次的估算系数
+        if result.prompt_tokens > 0:
+            budget.calibrate(estimated, result.prompt_tokens)
         self.context.record_usage(
             prompt_tokens=result.prompt_tokens,
             completion_tokens=result.completion_tokens,
@@ -324,12 +391,67 @@ class Runtime:
         return await self.collector.persist()
 
     def verify(self, text: str) -> VerificationReport:
-        """对文本执行反幻觉校验。"""
+        """对文本执行反幻觉校验（格式层）。"""
         return self.verifier.verify_citations(text, evidence_pool=self.collector)
+
+    async def verify_entailment(self, report: VerificationReport) -> VerificationReport:
+        """在格式层之上附加语义校验（NLI 默认开启）。
+
+        配置 `AICODING_VERIFY_MODE=format` 时跳过语义层；
+        失败/超时/无 rerank 能力时降级为只做格式层，并写日志 + 标记 `entailment_degraded`。
+        """
+        if self.settings.verify_mode == "format":
+            return report
+        if self.entailment_verifier is None:
+            l1 = getattr(self.clients, "l1", None) or self.clients.llm
+            model = getattr(self.settings, "rerank_model", "") or ""
+            if not model:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "entailment_skipped event=degrade component=entailment "
+                    "reason=rerank_model_not_configured fallback=format_only trace_id=%s",
+                    self.trace_id,
+                )
+                report.entailment_degraded = True
+                report.entailment_reason = "rerank_model_not_configured"
+                self._record_degradation(
+                    [
+                        {
+                            "component": "entailment",
+                            "reason": "rerank_model_not_configured",
+                            "fallback": "format_only",
+                        }
+                    ]
+                )
+                return report
+            self.entailment_verifier = NLIVerifier(
+                l1, model=model, threshold=self.settings.nli_threshold
+            )
+        report = await apply_entailment(
+            self.entailment_verifier, report, self.collector, trace_id=self.trace_id
+        )
+        if report.entailment_degraded:
+            self._record_degradation(
+                [
+                    {
+                        "component": "entailment",
+                        "reason": report.entailment_reason or "unknown",
+                        "fallback": "format_only",
+                    }
+                ]
+            )
+        return report
 
     def sanitize(self, text: str) -> tuple[str, VerificationReport]:
         """净化文本（未验证角标替换为 `[未验证]`）。"""
         return self.verifier.sanitize(text, evidence_pool=self.collector)
+
+    async def verify_and_sanitize(self, text: str) -> tuple[str, VerificationReport]:
+        """格式校验 + 净化 + 语义校验（NLI 默认开启，降级只做格式层）。"""
+        cleaned, report = self.verifier.sanitize(text, evidence_pool=self.collector)
+        report = await self.verify_entailment(report)
+        return cleaned, report
 
 
 __all__ = ["Runtime", "StepHandle"]

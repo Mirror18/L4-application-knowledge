@@ -69,7 +69,7 @@ class ArtifactRow(Base):
 
 
 class ChunkRow(Base):
-    """混合检索切片表：embedding 存于 pgvector `vector(256)` 列。"""
+    """混合检索切片表：embedding 存于 pgvector `vector` 列（维度随 embedding 模型可配）。"""
 
     __tablename__ = "chunks"
     __table_args__ = (Index("idx_chunks_space_artifact", "space_id", "artifact_id"),)
@@ -86,7 +86,7 @@ class ChunkRow(Base):
     token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     line_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     line_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    embedding: Mapped[list[float]] = mapped_column(Vector(256), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(), nullable=False)
     extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -141,6 +141,7 @@ class TaskRow(Base):
     span_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     l3_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    degraded: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -187,6 +188,8 @@ class CitationRow(Base):
     citation_index: Mapped[int] = mapped_column(Integer, nullable=False)
     claim_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    claim_supported: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    entailment: Mapped[dict[str, Any] | None] = mapped_column("entailment", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

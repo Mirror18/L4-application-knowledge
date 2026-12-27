@@ -208,6 +208,7 @@ class TaskManager:
                 output_tokens=context.output_tokens,
                 total_cost_usd=context.total_cost_usd,
                 latency_ms=latency_ms,
+                degraded=list(context.extras.get("degraded") or []),
             )
 
     async def _persist_profile_failure(

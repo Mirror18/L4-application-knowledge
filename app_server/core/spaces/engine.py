@@ -14,7 +14,12 @@ from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.ids import new_id
 from app_server.core.models.space import SpaceCreate, SpaceRead
 from app_server.core.spaces.chunking import chunk_text
-from app_server.core.spaces.embeddings import embed_text
+from app_server.core.spaces.embedding_provider import (
+    EmbeddingProvider,
+    HashEmbeddingProvider,
+    build_embedding_provider,
+)
+from app_server.core.spaces.embeddings import embed_text, cosine_similarity
 from app_server.core.spaces.text import count_tokens, tokenize
 from app_server.core.text import sanitize_text
 from app_server.core.store.db import Database
@@ -30,6 +35,20 @@ _CODE_EXTENSIONS = {
 
 class SpaceNotFoundError(LookupError):
     """空间不存在。"""
+
+
+@dataclass
+class SearchOptions:
+    """检索策略参数（默认行为与旧版一致：0.5/0.5 融合、无 rerank）。"""
+
+    dense_weight: float = 0.5
+    bm25_weight: float = 0.5
+    top_k: int | None = None
+    artifact_ids: list[str] | None = None
+    space_type: str | None = None
+    tenant_id: str | None = None
+    rerank: bool | None = None
+    rerank_model: str | None = None
 
 
 @dataclass
@@ -74,9 +93,22 @@ def _sha256(text: str) -> str:
 class SpaceEngine:
     """知识空间引擎：统一承载文档、代码仓库与网页快照。"""
 
-    def __init__(self, database: Database, settings: Settings) -> None:
+    def __init__(
+        self,
+        database: Database,
+        settings: Settings,
+        *,
+        embedding_provider: EmbeddingProvider | None = None,
+        llm_client: Any = None,
+        tracer: Any = None,
+    ) -> None:
         self.database = database
         self.settings = settings
+        self.embedding_provider: EmbeddingProvider = embedding_provider or build_embedding_provider(
+            settings, l1_client=llm_client, tracer=tracer
+        )
+        self.llm_client = llm_client
+        self.tracer = tracer
 
     # ------------------------------------------------------------------ 空间管理
 
@@ -125,7 +157,6 @@ class SpaceEngine:
             size=int(space.config.get("chunk_size") or self.settings.chunk_size),
             overlap=int(space.config.get("chunk_overlap") or self.settings.chunk_overlap),
         )
-        dim = self.settings.embedding_dim
         async with self.database.session() as session:
             repos = Repositories(session)
             artifact = await repos.artifacts.find_artifact_by_uri(space_id, uri)
@@ -156,7 +187,10 @@ class SpaceEngine:
                     file_size_bytes=len(content.encode("utf-8")),
                     metadata={**(metadata or {}), "kind": kind},
                 )
-            for draft in drafts:
+            vectors = await self.embedding_provider.embed(
+                [draft.content for draft in drafts], trace_id=None
+            )
+            for draft, vector in zip(drafts, vectors):
                 chunk_meta = {
                     "kind": kind,
                     "content_hash": content_hash,
@@ -172,7 +206,7 @@ class SpaceEngine:
                     token_count=draft.token_count,
                     line_start=draft.line_start,
                     line_end=draft.line_end,
-                    embedding=embed_text(draft.content, dim),
+                    embedding=vector,
                     metadata=chunk_meta,
                 )
             return {
@@ -255,7 +289,6 @@ class SpaceEngine:
             chunk_overlap if chunk_overlap is not None
             else (space.config.get("chunk_overlap") or self.settings.chunk_overlap)
         )
-        dim = self.settings.embedding_dim
         target_ids = set(artifact_ids or [])
         stats: dict[str, Any] = {
             "space_id": space_id,
@@ -281,7 +314,10 @@ class SpaceEngine:
                 drafts = chunk_text(content, size=size, overlap=overlap)
                 removed = await repos.artifacts.delete_artifact_chunks(artifact.id)
                 stats["removed_chunks"] += removed
-                for draft in drafts:
+                vectors = await self.embedding_provider.embed(
+                    [draft.content for draft in drafts], trace_id=None
+                )
+                for draft, vector in zip(drafts, vectors):
                     chunk_meta = {
                         **dict(artifact.extra or {}),
                         "content_hash": artifact.content_hash,
@@ -295,7 +331,7 @@ class SpaceEngine:
                         token_count=draft.token_count,
                         line_start=draft.line_start,
                         line_end=draft.line_end,
-                        embedding=embed_text(draft.content, dim),
+                        embedding=vector,
                         metadata=chunk_meta,
                     )
                 stats["chunks"] += len(drafts)
@@ -318,24 +354,46 @@ class SpaceEngine:
         *,
         top_k: int | None = None,
         artifact_ids: list[str] | None = None,
+        options: SearchOptions | None = None,
+        trace_id: str | None = None,
     ) -> list[RetrievedChunk]:
         """在指定空间集合内执行 Dense + BM25 混合检索。
 
         融合方式：对两路分数各自 min-max 归一化后加权求和（默认各 0.5），
-        再按融合分数倒序返回 top_k。
+        再按融合分数倒序返回 top_k；`SearchOptions` 可覆盖权重、过滤并启用 rerank。
         """
         if not space_ids or not query.strip():
             return []
-        top_k = top_k or self.settings.retrieval_top_k
-        query_vec = embed_text(query, self.settings.embedding_dim)
+        opts = options or SearchOptions()
+        top_k = top_k or opts.top_k or self.settings.retrieval_top_k
+        dense_weight = (
+            opts.dense_weight if options is not None else self.settings.dense_weight
+        )
+        bm25_weight = (
+            opts.bm25_weight if options is not None else self.settings.bm25_weight
+        )
+        if dense_weight + bm25_weight <= 0:
+            dense_weight, bm25_weight = 0.5, 0.5
+        target_artifact_ids = opts.artifact_ids or artifact_ids
+        query_vec = (await self.embedding_provider.embed([query], trace_id=trace_id))[0]
         query_tokens = tokenize(query)
         async with self.database.session() as session:
             repos = Repositories(session)
             matched = await repos.artifacts.search_chunks(
-                space_ids, query_vec, artifact_ids=artifact_ids
+                space_ids, query_vec, artifact_ids=target_artifact_ids
             )
         if not matched:
             return []
+        if opts.space_type or opts.tenant_id:
+            matched = [
+                (chunk, artifact, score)
+                for chunk, artifact, score in matched
+                if (not opts.space_type or chunk.extra.get("kind") == opts.space_type)
+                and (
+                    not opts.tenant_id
+                    or chunk.extra.get("tenant_id") in (None, opts.tenant_id)
+                )
+            ]
         rows: list[tuple[ChunkRow, ArtifactRow]] = [
             (chunk, artifact) for chunk, artifact, _ in matched
         ]
@@ -344,7 +402,8 @@ class SpaceEngine:
         dense_norm = _minmax(dense_scores)
         bm25_norm = _minmax(bm25_scores)
         fused = [
-            0.5 * dense_norm[i] + 0.5 * bm25_norm[i] for i in range(len(rows))
+            dense_weight * dense_norm[i] + bm25_weight * bm25_norm[i]
+            for i in range(len(rows))
         ]
         # 双路都为 0 的切片直接丢弃，避免无关噪声进入证据池
         ranked = sorted(
@@ -355,7 +414,24 @@ class SpaceEngine:
             ),
             key=lambda item: item[0],
             reverse=True,
-        )[:top_k]
+        )
+        # 可选 rerank：召回 top_k×multiplier 后送 L1 /v1/rerank 重排再截断
+        use_rerank = self.settings.rerank_enabled if opts.rerank is None else opts.rerank
+        if use_rerank and len(ranked) > 1:
+            reranked = await self._rerank(
+                query,
+                [rows[i[3]][0].content for i in ranked],
+                top_n=top_k,
+                model=opts.rerank_model or self.settings.rerank_model,
+                trace_id=trace_id,
+            )
+            if reranked is not None:
+                reordered = [ranked[idx] for idx, _ in reranked if idx < len(ranked)]
+                ranked = reordered[:top_k] if reordered else ranked[:top_k]
+            else:
+                ranked = ranked[:top_k]
+        else:
+            ranked = ranked[:top_k]
         results: list[RetrievedChunk] = []
         for fused_score, dense, bm25, (chunk, artifact) in ranked:
             results.append(
@@ -375,6 +451,44 @@ class SpaceEngine:
                 )
             )
         return results
+
+    async def _rerank(
+        self,
+        query: str,
+        documents: list[str],
+        *,
+        top_n: int,
+        model: str,
+        trace_id: str | None = None,
+    ) -> list[tuple[int, float]] | None:
+        """经 L1 `/v1/rerank` 重排；不可用/未配置时返回 None（调用方按融合分截断）。"""
+        if self.llm_client is None or not model:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "rerank_skipped event=degrade component=rerank reason=no_rerank_client_or_model "
+                "fallback=fused_score trace_id=%s",
+                trace_id,
+            )
+            return None
+        try:
+            results = await self.llm_client.rerank(
+                query, documents, model=model, top_n=top_n, trace_id=trace_id
+            )
+        except Exception as exc:  # noqa: BLE001 - 失败降级
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "rerank_failed event=degrade component=rerank reason=%s "
+                "fallback=fused_score trace_id=%s",
+                str(exc)[:200],
+                trace_id,
+            )
+            return None
+        return [
+            (int(item.get("index", 0)), float(item.get("relevance_score", 0.0)))
+            for item in results
+        ]
 
     def _bm25(
         self,
@@ -434,6 +548,7 @@ def extract_symbols(content: str) -> list[dict[str, Any]]:
 
 __all__ = [
     "SpaceEngine",
+    "SearchOptions",
     "SpaceNotFoundError",
     "RetrievedChunk",
     "extract_symbols",

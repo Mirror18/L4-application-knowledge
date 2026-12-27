@@ -39,6 +39,7 @@ class TaskRead(BaseModel):
     span_id: Optional[str] = None
     l3_run_id: Optional[str] = None
     error_message: Optional[str] = None
+    degraded: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
     completed_at: Optional[datetime] = None
     citations: List[Citation] = Field(default_factory=list)

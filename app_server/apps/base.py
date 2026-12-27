@@ -84,6 +84,8 @@ def citations_from_report(
                 "citation_index": citation.citation_index,
                 "claim_text": citation.claim_text,
                 "is_verified": citation.verified,
+                "claim_supported": citation.claim_supported,
+                "entailment": citation.entailment,
             }
         )
     return items
