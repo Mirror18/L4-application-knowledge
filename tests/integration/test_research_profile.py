@@ -103,6 +103,14 @@ def test_extract_text_from_html_drops_scripts_and_keeps_blocks():
     assert "导航" not in text
 
 
+def test_extract_text_from_html_strips_nul_bytes():
+    raw = "<html><head><title>页\x00面</title></head><body><p>正\x00文</p></body></html>"
+    title, text = extract_text_from_html(raw)
+    assert "\x00" not in title and "\x00" not in text
+    assert title == "页面"
+    assert "正文" in text
+
+
 def test_parse_duckduckgo_html_extracts_real_urls():
     page = """
     <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=1">示例 A</a>

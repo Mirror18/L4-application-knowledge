@@ -20,6 +20,7 @@ import httpx
 
 from app_server.config import Settings
 from app_server.core.spaces.engine import SpaceEngine
+from app_server.core.text import sanitize_text
 
 _DDG_HTML = "https://html.duckduckgo.com/html/"
 _UA = "Mozilla/5.0 (compatible; AICodingL4Research/0.1)"
@@ -78,12 +79,12 @@ def extract_text_from_html(raw_html: str) -> tuple[str, str]:
     """返回 (标题, 正文文本)。"""
     parser = _TextExtractor()
     try:
-        parser.feed(raw_html)
+        parser.feed(sanitize_text(raw_html))
         parser.close()
     except Exception:  # noqa: BLE001 - 畸形 HTML 降级为纯文本清洗
-        text = re.sub(r"<[^>]+>", " ", raw_html)
+        text = re.sub(r"<[^>]+>", " ", sanitize_text(raw_html))
         return "", html.unescape(re.sub(r"\s+", " ", text)).strip()
-    return parser.title, parser.text
+    return sanitize_text(parser.title), sanitize_text(parser.text)
 
 
 @dataclass
@@ -177,7 +178,7 @@ class WebSearcher:
         async with self._client() as client:
             response = await client.get(url)
         response.raise_for_status()
-        raw = response.text[: self.settings.web_fetch_max_bytes]
+        raw = sanitize_text(response.text)[: self.settings.web_fetch_max_bytes]
         title, text = extract_text_from_html(raw)
         text = text[: self.settings.web_fetch_max_chars]
         if not title:

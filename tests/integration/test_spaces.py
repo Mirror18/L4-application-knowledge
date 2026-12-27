@@ -82,6 +82,20 @@ def test_embedding_is_normalised_and_similarity_behaves():
     assert embed_text("", dim=64) == [0.0] * 64
 
 
+def test_space_ingest_strips_nul_bytes():
+    async def run():
+        engine, _ = await _engine()
+        space = await engine.create_space(SpaceCreate(name="nul", space_type="document"))
+        result = await engine.ingest_document(
+            space.id, uri="docs/nul.md", content="混合检索\x00支持向量与 BM25"
+        )
+        assert result["chunk_count"] >= 1
+        hits = await engine.search([space.id], "混合检索")
+        assert hits and all("\x00" not in h.content for h in hits)
+
+    _run(run())
+
+
 def test_space_ingest_and_hybrid_search():
     async def run():
         engine, _ = await _engine()

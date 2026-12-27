@@ -16,6 +16,7 @@ from app_server.core.models.space import SpaceCreate, SpaceRead
 from app_server.core.spaces.chunking import chunk_text
 from app_server.core.spaces.embeddings import embed_text
 from app_server.core.spaces.text import count_tokens, tokenize
+from app_server.core.text import sanitize_text
 from app_server.core.store.db import Database
 from app_server.core.store.repository import Repositories
 from app_server.core.store.tables import ArtifactRow, ChunkRow
@@ -116,6 +117,7 @@ class SpaceEngine:
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """把一个文档/代码/快照文本切片入库，返回统计信息。"""
+        content = sanitize_text(content)
         space = await self.get_space(space_id)
         content_hash = _sha256(content)
         drafts = chunk_text(

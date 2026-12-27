@@ -15,6 +15,7 @@ from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.ids import new_id
 from app_server.core.store.db import Database
 from app_server.core.store.repository import Repositories
+from app_server.core.text import sanitize_text
 
 
 @dataclass
@@ -31,6 +32,13 @@ class EvidenceCollector:
 
     def add(self, item: EvidenceItem, *, citation_index: int | None = None) -> EvidenceItem:
         """加入一条证据；相同 ID 已存在时直接返回既有条目（不覆盖原文）。"""
+        item = item.model_copy(
+            update={
+                "uri": sanitize_text(item.uri),
+                "title": sanitize_text(item.title),
+                "snippet": sanitize_text(item.snippet),
+            }
+        )
         existing = self._by_id.get(item.id)
         if existing is not None:
             if citation_index is not None:
