@@ -64,15 +64,26 @@ pending ──▶ running ──┬──▶ completed
 ```
 
 ### `GET /v1/system/downstream`
-探测 L1/L2/L3 可达性：
+规范化探测 L1/L2/L3 可达性（保留 `l1`/`l2`/`l3` 顶层键，同时提供统一 `services` 结构）：
 
 ```json
 {
-  "l1": {"status": "ok", "models": ["qwen3-0.6b"]},
-  "l2": {"status": "unavailable", "error": "..."},
-  "l3": {"status": "mock_or_disabled"}
+  "checked_at": "2026-12-27T10:00:00Z",
+  "overall": "degraded",
+  "services": {
+    "l1": {"service": "l1", "url": "http://127.0.0.1:8100/v1", "status": "ok", "ok": true,
+           "latency_ms": 3.2, "models": ["qwen3-0.6b"]},
+    "l2": {"service": "l2", "url": "http://127.0.0.1:8200", "status": "ok", "ok": true,
+           "latency_ms": 1.1, "detail": {"status": "ok"}},
+    "l3": {"service": "l3", "url": "http://127.0.0.1:8300", "status": "unavailable",
+           "ok": false, "latency_ms": 120.0, "error": "..."}
+  },
+  "l1": {"...": "同 services.l1"},
+  "l2": {"...": "同 services.l2"},
+  "l3": {"...": "同 services.l3"}
 }
 ```
+`status` ∈ `ok | unavailable | mock_or_disabled`；`overall` ∈ `ok | degraded`。
 
 ---
 
@@ -142,6 +153,12 @@ pending ──▶ running ──┬──▶ completed
 
 响应：`{"root": "...", "files": [{"path": "pkg/mod.py", "artifact_id": "art_xxx", "chunk_count": 1, "skipped": false}], "skipped": [], "count": 12}`。
 目录不存在返回 400 `directory_not_found`。
+
+### `POST /v1/spaces/{space_id}/reindex`
+手动触发知识空间重新切块与向量重构（保留 `source_artifacts` 原文；旧 evidence 的 `chunk_id` 由外键置空）。
+请求体（全部可选）：`{"chunk_size": 800, "chunk_overlap": 100, "artifact_ids": ["art_xxx"]}`。
+响应：`{space_id, artifacts, chunks, removed_chunks, skipped, chunk_size, chunk_overlap, details:[{artifact_id, uri, removed_chunks, new_chunks}]}`；
+空间不存在返回 404 `space_not_found`。
 
 ### `POST /v1/spaces/search`
 混合检索（Dense + BM25）。

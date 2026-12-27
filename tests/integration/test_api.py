@@ -383,3 +383,25 @@ def test_task_cancel_completed_rejected_and_pending_cancelled(client):
     cancelled = test_client.post(f"/v1/tasks/{task['id']}/cancel")
     assert cancelled.status_code == 400  # 已完成不可取消
     assert test_client.post("/v1/tasks/task_missing/cancel").status_code == 404
+
+
+def test_reindex_space_endpoint_and_downstream_shape(client):
+    test_client, _, _ = client
+    space = test_client.post("/v1/spaces", json={"name": "api-reindex", "space_type": "document"}).json()
+    test_client.post(
+        f"/v1/spaces/{space['id']}/documents",
+        json={"uri": "doc://api", "content": "RAG 检索 重切块 向量 " * 40},
+    )
+    resp = test_client.post(f"/v1/spaces/{space['id']}/reindex", json={"chunk_size": 60})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["space_id"] == space["id"] and body["chunks"] > 0 and body["artifacts"] == 1
+    assert test_client.post("/v1/spaces/space_missing/reindex").status_code == 404
+
+    downstream = test_client.get("/v1/system/downstream").json()
+    assert downstream["overall"] in ("ok", "degraded")
+    for key in ("l1", "l2", "l3"):
+        entry = downstream["services"][key]
+        assert entry["service"] == key
+        assert "ok" in entry and "latency_ms" in entry and "status" in entry
+        assert downstream[key]["status"] == entry["status"]

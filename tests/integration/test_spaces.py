@@ -206,3 +206,34 @@ def test_search_respects_space_isolation():
         await engine.database.close()
 
     _run(run())
+
+
+def test_reindex_space_rebuilds_chunks_and_preserves_search():
+    async def _go():
+        engine, _ = await _engine()
+        space = await engine.create_space(SpaceCreate(name="reindex-space", space_type="document"))
+        await engine.ingest_document(
+            space.id,
+            uri="doc://reindex",
+            title="reindex doc",
+            content="向量检索 混合检索 BM25 重新切块测试。\n" * 30,
+        )
+        before = await engine.space_stats(space.id)
+        assert before["chunks"] > 0
+        result = await engine.reindex_space(space.id, chunk_size=80, chunk_overlap=10)
+        assert result["artifacts"] == 1 and result["chunks"] > 0
+        assert result["removed_chunks"] == before["chunks"]
+        assert result["details"][0]["new_chunks"] == result["chunks"]
+        stats = await engine.space_stats(space.id)
+        assert stats["chunks"] == result["chunks"]
+        hits = await engine.search([space.id], "混合检索", top_k=3)
+        assert hits and any("混合检索" in h.content for h in hits)
+        # 空 artifact 列表 / 不存在的空间
+        missing = False
+        try:
+            await engine.reindex_space("space_missing")
+        except Exception as exc:  # noqa: BLE001
+            missing = type(exc).__name__ == "SpaceNotFoundError"
+        assert missing
+
+    _run(_go())

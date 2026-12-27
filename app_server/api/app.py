@@ -201,29 +201,67 @@ def create_app(
 
     @app.get("/v1/system/downstream", tags=["System"])
     async def downstream_health(request: Request) -> dict[str, Any]:
-        """探测 L1/L2/L3 可达性（失败不报错，返回状态字典）。"""
+        """规范化探测 L1/L2/L3 可达性：统一返回 status/ok/url/latency_ms/error 字段。"""
+        import time as _time
+
         runtime: AppState = request.app.state.runtime
+        s = runtime.settings
         trace_id = getattr(request.state, "trace_id", None)
-        result: dict[str, Any] = {}
         checks = {
-            "l1": ("gateway", runtime.clients.l1),
-            "l2": ("agent", runtime.clients.l2),
-            "l3": ("workflow", runtime.clients.l3),
+            "l1": (s.gateway_url, runtime.clients.l1),
+            "l2": (s.agent_url, runtime.clients.l2),
+            "l3": (s.workflow_url, runtime.clients.l3),
         }
-        for name, (_, client) in checks.items():
+        services: dict[str, Any] = {}
+        for name, (url, client) in checks.items():
+            started = _time.perf_counter()
             if client is None:
-                result[name] = {"status": "mock_or_disabled"}
+                services[name] = {
+                    "service": name,
+                    "url": url,
+                    "status": "mock_or_disabled",
+                    "ok": False,
+                    "latency_ms": 0.0,
+                }
                 continue
             try:
                 if name == "l1":
                     models = await client.models(trace_id=trace_id)
-                    result[name] = {"status": "ok", "models": models}
+                    entry: dict[str, Any] = {
+                        "service": name,
+                        "url": url,
+                        "status": "ok",
+                        "ok": True,
+                        "models": models,
+                    }
                 else:
                     data = await client.health(trace_id=trace_id)
-                    result[name] = {"status": "ok", "detail": data}
+                    entry = {
+                        "service": name,
+                        "url": url,
+                        "status": "ok",
+                        "ok": True,
+                        "detail": data,
+                    }
             except Exception as exc:  # noqa: BLE001 - 探测失败按不可达返回
-                result[name] = {"status": "unavailable", "error": str(exc)[:200]}
-        return result
+                entry = {
+                    "service": name,
+                    "url": url,
+                    "status": "unavailable",
+                    "ok": False,
+                    "error": str(exc)[:200],
+                }
+            entry["latency_ms"] = round((_time.perf_counter() - started) * 1000.0, 2)
+            services[name] = entry
+        overall = "ok" if all(item.get("ok") for item in services.values()) else "degraded"
+        return {
+            "checked_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+            "overall": overall,
+            "services": services,
+            "l1": services["l1"],
+            "l2": services["l2"],
+            "l3": services["l3"],
+        }
 
     app.include_router(routes_spaces.router)
     app.include_router(routes_internal.router)

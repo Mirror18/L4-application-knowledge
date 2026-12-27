@@ -240,6 +240,75 @@ class SpaceEngine:
             files.append({"path": rel, **result})
         return {"root": str(root), "files": files, "skipped": skipped, "count": len(files)}
 
+    async def reindex_space(
+        self,
+        space_id: str,
+        *,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
+        artifact_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """对空间内全部（或指定）文档重新切块并重算向量，保留原始 artifact 内容。"""
+        space = await self.get_space(space_id)
+        size = int(chunk_size or space.config.get("chunk_size") or self.settings.chunk_size)
+        overlap = int(
+            chunk_overlap if chunk_overlap is not None
+            else (space.config.get("chunk_overlap") or self.settings.chunk_overlap)
+        )
+        dim = self.settings.embedding_dim
+        target_ids = set(artifact_ids or [])
+        stats: dict[str, Any] = {
+            "space_id": space_id,
+            "artifacts": 0,
+            "chunks": 0,
+            "removed_chunks": 0,
+            "skipped": 0,
+            "chunk_size": size,
+            "chunk_overlap": overlap,
+            "details": [],
+        }
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            artifacts = await repos.artifacts.list_artifacts(space_id)
+            for artifact in artifacts:
+                if target_ids and artifact.id not in target_ids:
+                    continue
+                content = sanitize_text(artifact.raw_content or "")
+                stats["artifacts"] += 1
+                if not content.strip():
+                    stats["skipped"] += 1
+                    continue
+                drafts = chunk_text(content, size=size, overlap=overlap)
+                removed = await repos.artifacts.delete_artifact_chunks(artifact.id)
+                stats["removed_chunks"] += removed
+                for draft in drafts:
+                    chunk_meta = {
+                        **dict(artifact.extra or {}),
+                        "content_hash": artifact.content_hash,
+                        "reindexed": True,
+                    }
+                    await repos.artifacts.add_chunk(
+                        space_id=space_id,
+                        artifact_id=artifact.id,
+                        chunk_index=draft.chunk_index,
+                        content=draft.content,
+                        token_count=draft.token_count,
+                        line_start=draft.line_start,
+                        line_end=draft.line_end,
+                        embedding=embed_text(draft.content, dim),
+                        metadata=chunk_meta,
+                    )
+                stats["chunks"] += len(drafts)
+                stats["details"].append(
+                    {
+                        "artifact_id": artifact.id,
+                        "uri": artifact.uri,
+                        "removed_chunks": removed,
+                        "new_chunks": len(drafts),
+                    }
+                )
+        return stats
+
     # ------------------------------------------------------------------ 检索
 
     async def search(

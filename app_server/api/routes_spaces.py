@@ -40,6 +40,14 @@ class SearchRequest(BaseModel):
     top_k: int = 5
 
 
+class ReindexRequest(BaseModel):
+    """空间重新切块与索引请求体（全部可选，缺省沿用空间/全局配置）。"""
+
+    chunk_size: int | None = Field(default=None, ge=1)
+    chunk_overlap: int | None = Field(default=None, ge=0)
+    artifact_ids: list[str] | None = None
+
+
 @router.post("")
 async def create_space(payload: SpaceCreate, request: Request) -> Any:
     """创建知识空间。"""
@@ -126,6 +134,24 @@ async def mount_directory(space_id: str, payload: DirectoryMount, request: Reque
     except FileNotFoundError as exc:
         return bad_request(str(exc), code="directory_not_found")
     return result
+
+
+@router.post("/{space_id}/reindex")
+async def reindex_space(
+    space_id: str, request: Request, payload: ReindexRequest | None = None
+) -> Any:
+    """手动触发知识空间重新切块与向量重构（保留 artifact 原文）。"""
+    state = get_state(request)
+    body = payload or ReindexRequest()
+    try:
+        return await state.space_engine.reindex_space(
+            space_id,
+            chunk_size=body.chunk_size,
+            chunk_overlap=body.chunk_overlap,
+            artifact_ids=body.artifact_ids,
+        )
+    except SpaceNotFoundError as exc:
+        return not_found(str(exc), code="space_not_found")
 
 
 @router.post("/search")
