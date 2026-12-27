@@ -72,8 +72,8 @@ pip install -r requirements.txt
 # 3. 启动后端 API 服务 (:8400)
 python -m app_server
 
-# 4. 另起终端启动前端 Web (:8080)
-cd web
+# 4. 另起终端启动统一全栈前端控制台 (:8080)
+cd ../admin
 npm install
 npm run dev
 ```

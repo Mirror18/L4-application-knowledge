@@ -17,7 +17,6 @@ services:
     container_name: aicoding-l4
     ports:
       - "8400:8400"   # FastAPI REST + SSE
-      - "8080:8080"   # Vue 3 工作台 (Nginx)
     environment:
       # ---- 下层服务契约（默认指向宿主机上的 L1/L2/L3）
       AICODING_GATEWAY_URL: ${AICODING_GATEWAY_URL:-http://host.docker.internal:8100/v1}
