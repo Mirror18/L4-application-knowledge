@@ -131,8 +131,8 @@ app_server/clients/                      下层调用适配器
 
 为满足本地单机零外部依赖运行，同时支持腾讯云生产环境平滑扩展，采用 **双层存储体系**：
 - **主关系存储**：采用 SQLAlchemy 2.0 Async。
-  - 本地单机：`sqlite+aiosqlite:///./data/l4_app.db`（默认启用 WAL 模式）；
-  - 生产环境：`postgresql+asyncpg://user:pass@host:5432/aicoding_l4`（通过 `DATABASE_URL` 环境变量注入）。
+  - 本地/默认：共享 PostgreSQL 库 `aicoding` 的 `l4` schema（`postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding`，Flyway 管理 DDL）；
+  - 可用 `AICODING_L4_DATABASE_URL` / `AICODING_L4_DB_SCHEMA` 覆盖；向量列使用 pgvector `public.vector(256)` + HNSW。
 - **Dense 向量检索**：本地确定性哈希向量（Hashing Trick，`app_server/core/spaces/embeddings.py:embed_text`，blake2b 符号哈希 + L2 归一化，维度默认 256，可由 `AICODING_EMBEDDING_DIM` 配置），**直接存于 `chunks.metadata.embedding`**（SQLite/PG 通用 JSON 列），余弦相似度在内存计算；
 - **Sparse 检索**：BM25 内存计算（`chunks.content`）；
 - **不依赖外部向量库**：无 Chroma / LanceDB / pgvector / Qdrant，零外部 embedding 服务。

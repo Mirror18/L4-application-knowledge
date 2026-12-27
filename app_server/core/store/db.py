@@ -1,73 +1,79 @@
-"""SQLAlchemy 2.0 异步引擎与连接池管理（SQLite WAL / PostgreSQL 双引擎）。"""
+"""SQLAlchemy 2.0 异步引擎与连接池管理（PostgreSQL + asyncpg，schema 由 Flyway 迁移）。"""
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from sqlalchemy import event, inspect, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import StaticPool
 
-from app_server.core.store.tables import Base
+DEFAULT_DATABASE_URL = "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"
+DEFAULT_DB_SCHEMA = "l4"
 
-
-def _migrate_tasks_columns(sync_conn) -> None:  # noqa: ANN001
-    """旧库补 tasks 新增列（create_all 不会给已存在的表加列）。"""
-    columns = {col["name"] for col in inspect(sync_conn).get_columns("tasks")}
-    if "l3_run_id" not in columns:
-        sync_conn.execute(text("ALTER TABLE tasks ADD COLUMN l3_run_id VARCHAR(64)"))
-    if "span_id" not in columns:
-        sync_conn.execute(text("ALTER TABLE tasks ADD COLUMN span_id VARCHAR(64)"))
+_REQUIRED_TABLES = (
+    "spaces",
+    "source_artifacts",
+    "chunks",
+    "evidences",
+    "tasks",
+    "task_steps",
+    "task_citations",
+    "diff_patches",
+    "chat_threads",
+    "chat_messages",
+)
 
 
 class Database:
-    """数据库连接管理器。
+    """PostgreSQL 异步连接池管理器。"""
 
-    - SQLite：自动开启 WAL、外键约束；`:memory:` 使用 StaticPool 共享连接。
-    - PostgreSQL：使用 asyncpg 连接池。
-    """
-
-    def __init__(self, url: str) -> None:
-        self.url = url
-        self._is_sqlite = url.startswith("sqlite")
-        self._is_memory = ":memory:" in url
-        kwargs: dict = {"echo": False, "future": True, "pool_pre_ping": True}
-        if self._is_memory:
-            kwargs["poolclass"] = StaticPool
-            kwargs["connect_args"] = {"check_same_thread": False}
-        self.engine: AsyncEngine = create_async_engine(url, **kwargs)
+    def __init__(self, url: str | None = None, *, schema: str | None = None) -> None:
+        self.url = url or os.environ.get("AICODING_L4_DATABASE_URL", DEFAULT_DATABASE_URL)
+        if self.url.startswith("postgresql://"):
+            self.url = "postgresql+asyncpg://" + self.url[len("postgresql://"):]
+        elif self.url.startswith("postgres://"):
+            self.url = "postgresql+asyncpg://" + self.url[len("postgres://"):]
+        if not self.url.startswith("postgresql+asyncpg://"):
+            raise ValueError("仅支持 PostgreSQL（postgresql+asyncpg://...）")
+        self.schema = schema or os.environ.get("AICODING_L4_DB_SCHEMA", DEFAULT_DB_SCHEMA)
+        self.engine: AsyncEngine = create_async_engine(
+            self.url,
+            echo=False,
+            future=True,
+            pool_pre_ping=True,
+            connect_args={"server_settings": {"search_path": f"{self.schema}, public"}},
+        )
         self.sessionmaker: async_sessionmaker[AsyncSession] = async_sessionmaker(
             self.engine, expire_on_commit=False, class_=AsyncSession
         )
-        if self._is_sqlite:
-            self._register_sqlite_pragmas()
-
-    def _register_sqlite_pragmas(self) -> None:
-        @event.listens_for(self.engine.sync_engine, "connect")
-        def _set_pragma(dbapi_connection, connection_record):  # noqa: ANN001
-            cursor = dbapi_connection.cursor()
-            if not self._is_memory:
-                cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA synchronous=NORMAL")
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
 
     async def init(self) -> None:
-        """创建所有表（幂等），并对既有库做轻量列迁移。"""
-        async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-            await conn.run_sync(_migrate_tasks_columns)
+        """校验 schema 已由 Flyway 迁移到位（幂等，不执行 DDL）。"""
+        async with self.engine.connect() as conn:
+            missing: list[str] = []
+            for table in _REQUIRED_TABLES:
+                found = await conn.scalar(
+                    text("SELECT to_regclass(:name)"), {"name": f"{self.schema}.{table}"}
+                )
+                if found is None:
+                    missing.append(table)
+        if missing:
+            raise RuntimeError(
+                f"schema {self.schema!r} 尚未迁移（缺少表: {', '.join(missing)}），"
+                "请先执行 ./scripts/db-migrate.sh"
+            )
 
     async def drop_all(self) -> None:
-        """删除所有表（仅用于测试）。"""
+        """删除当前 schema 下全部表（仅用于测试清理）。"""
         async with self.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
+            await conn.execute(text(f'DROP SCHEMA IF EXISTS "{self.schema}" CASCADE'))
 
     async def ping(self) -> bool:
         """探活查询。"""
@@ -90,6 +96,6 @@ class Database:
         await self.engine.dispose()
 
 
-def create_database(url: str) -> Database:
-    """按 DATABASE_URL 创建 Database 实例。"""
-    return Database(url)
+def create_database(url: str | None = None, *, schema: str | None = None) -> Database:
+    """按 PostgreSQL URL 创建 Database 实例。"""
+    return Database(url, schema=schema)

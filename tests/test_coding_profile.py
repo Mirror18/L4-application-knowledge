@@ -28,6 +28,7 @@ from app_server.trace import Tracer
 from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
 
 
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 class PatchLLM:
     """按 CURRENT_FILE 内容返回 new_content 的假 LLM（支持多轮修正）。"""
 
@@ -64,7 +65,6 @@ def _settings(**overrides) -> Settings:
     base = dict(
         chunk_size=200,
         chunk_overlap=20,
-        embedding_dim=64,
         retrieval_top_k=4,
         max_retries=0,
         retry_backoff_seconds=0.0,
@@ -90,7 +90,7 @@ def _make_project(tmp_path: Path) -> Path:
 
 async def _setup(tmp_path: Path, transform=None):
     settings = _settings()
-    db = create_database("sqlite+aiosqlite:///:memory:")
+    db = create_test_database()
     await db.init()
     engine = SpaceEngine(db, settings)
     llm = PatchLLM(transform)

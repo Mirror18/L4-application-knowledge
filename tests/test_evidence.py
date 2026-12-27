@@ -14,6 +14,7 @@ from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database
 
 
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 def _item(idx: int, **overrides) -> EvidenceItem:
     base = dict(
         id=f"ev_{idx}",
@@ -119,7 +120,7 @@ def test_verifier_sanitize_replaces_unverified_placeholder():
 def test_collector_persist_and_read_back():
     async def run():
         settings = Settings()
-        db = create_database("sqlite+aiosqlite:///:memory:")
+        db = create_test_database()
         await db.init()
         engine = SpaceEngine(db, settings)
         space = await engine.create_space(SpaceCreate(name="kb", space_type="document"))

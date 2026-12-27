@@ -26,6 +26,7 @@ class AppState:
     stream: EventStream
     clients: ServiceClients
     tracer: Tracer
+    messaging: Any = None
     extras: dict[str, Any] = field(default_factory=dict)
 
 

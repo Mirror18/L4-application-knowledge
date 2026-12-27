@@ -1,4 +1,4 @@
-"""P1 存储层测试：SQLite WAL、建表幂等、CRUD、引用与补丁。"""
+"""P1 存储层测试：PostgreSQL schema 校验、CRUD、引用与补丁。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from app_server.core.models.ids import new_id
 from app_server.core.models.space import SpaceCreate
 from app_server.core.models.task import TaskCreate
 from app_server.core.store import Database, Repositories, create_database
+from tests.conftest import TEST_DATABASE_URL, TEST_SCHEMA
 
 
 def _run(coro):
@@ -33,34 +34,31 @@ def test_id_prefixes():
     assert new_id("message").startswith("msg_")
 
 
-async def _init_db(url: str) -> Database:
-    db = create_database(url)
+async def _init_db(url: str | None = None) -> Database:
+    db = create_database(url or TEST_DATABASE_URL, schema=TEST_SCHEMA)
     await db.init()
     await db.init()  # 幂等
     return db
 
 
-def test_sqlite_init_wal_and_ping(tmp_path: Path):
-    db_path = tmp_path / "l4.db"
-    url = f"sqlite+aiosqlite:///{db_path}"
-
+def test_pg_init_and_ping():
     async def run():
-        db = await _init_db(url)
+        db = await _init_db()
         assert await db.ping() is True
         async with db.engine.connect() as conn:
-            journal = await conn.scalar(text("PRAGMA journal_mode"))
-            foreign_keys = await conn.scalar(text("PRAGMA foreign_keys"))
+            version = await conn.scalar(text("SELECT version()"))
+            ext = await conn.scalar(text("SELECT extversion FROM pg_extension WHERE extname='vector'"))
         await db.close()
-        return journal, foreign_keys
+        return str(version), str(ext)
 
-    journal, foreign_keys = _run(run())
-    assert str(journal).lower() == "wal"
-    assert int(foreign_keys) == 1
+    version, ext = _run(run())
+    assert "PostgreSQL" in version
+    assert ext
 
 
 def test_space_crud_and_stats():
     async def run():
-        db = await _init_db("sqlite+aiosqlite:///:memory:")
+        db = await _init_db()
         async with db.session() as session:
             repos = Repositories(session)
             space = await repos.spaces.create(
@@ -82,7 +80,7 @@ def test_space_crud_and_stats():
 
 def test_artifacts_and_chunks():
     async def run():
-        db = await _init_db("sqlite+aiosqlite:///:memory:")
+        db = await _init_db()
         async with db.session() as session:
             repos = Repositories(session)
             space = await repos.spaces.create(SpaceCreate(name="kb", space_type="document"))
@@ -103,12 +101,14 @@ def test_artifacts_and_chunks():
                 token_count=6,
                 line_start=1,
                 line_end=2,
-                metadata={"embedding": [0.1, 0.2]},
+                embedding=[0.1] * 256,
+                metadata={"kind": "document"},
             )
             assert chunk.id.startswith("chk_")
             chunks = await repos.artifacts.list_chunks(space.id)
             assert len(chunks) == 1
-            assert chunks[0].extra["embedding"] == [0.1, 0.2]
+            assert chunks[0].extra["kind"] == "document"
+            assert len(list(chunks[0].embedding)) == 256
             stats = await repos.spaces.stats(space.id)
             assert stats == {"artifacts": 1, "chunks": 1, "evidences": 0}
             deleted = await repos.artifacts.delete_artifact_chunks(artifact.id)
@@ -120,7 +120,7 @@ def test_artifacts_and_chunks():
 
 def test_evidence_immutable_by_repo():
     async def run():
-        db = await _init_db("sqlite+aiosqlite:///:memory:")
+        db = await _init_db()
         async with db.session() as session:
             repos = Repositories(session)
             space = await repos.spaces.create(SpaceCreate(name="kb", space_type="document"))
@@ -156,7 +156,7 @@ def test_evidence_immutable_by_repo():
 
 def test_task_steps_citations_patches_and_threads():
     async def run():
-        db = await _init_db("sqlite+aiosqlite:///:memory:")
+        db = await _init_db()
         async with db.session() as session:
             repos = Repositories(session)
             space = await repos.spaces.create(SpaceCreate(name="kb", space_type="document"))

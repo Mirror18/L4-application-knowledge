@@ -20,14 +20,16 @@ from app_server.core.store import create_database, Repositories
 from app_server.trace import Tracer
 from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
 
+pytestmark = pytest.mark.e2e
 
+
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 def _settings(**overrides) -> Settings:
     base = dict(
         llm_mode="mock",
         search_provider="local",
         chunk_size=300,
         chunk_overlap=40,
-        embedding_dim=128,
         retrieval_top_k=5,
         max_retries=0,
         retry_backoff_seconds=0.0,
@@ -38,7 +40,7 @@ def _settings(**overrides) -> Settings:
 
 async def _build_system():
     settings = _settings()
-    db = create_database("sqlite+aiosqlite:///:memory:")
+    db = create_test_database()
     await db.init()
     engine = SpaceEngine(db, settings)
     clients = create_clients(settings)

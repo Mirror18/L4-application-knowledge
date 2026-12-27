@@ -12,7 +12,9 @@
 | `HOST` | `0.0.0.0` | API 监听地址 |
 | `PORT` | `8400` | API 监听端口（契约端口） |
 | `WEB_PORT` | `8080` | 前端端口（仅文档/容器配置引用） |
-| `DATABASE_URL` | `sqlite+aiosqlite:///./data/l4_app.db` | SQLAlchemy 异步 URL；生产可换 `postgresql+asyncpg://user:pass@host:5432/db` |
+| `AICODING_L4_DATABASE_URL`（兼容 `DATABASE_URL`） | `postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding` | PostgreSQL URL（Flyway schema `l4`） |
+| `AICODING_L4_DB_SCHEMA` | `l4` | 本层 schema |
+| `AICODING_RABBITMQ_URL` | 空 | RabbitMQ 事件总线（跨节点 SSE 广播） |
 | `AICODING_DATA_DIR` | `./data` | 运行态数据目录（自动创建） |
 | `AICODING_TRACE_DIR` | `./traces` | Trace JSONL 输出目录（自动创建，文件 `trace.jsonl`） |
 
@@ -98,7 +100,7 @@ environment:
   AICODING_WORKFLOW_URL: http://host.docker.internal:8300
   AICODING_LLM_MODE: mock          # 离线演示
   AICODING_SEARCH_PROVIDER: local
-  DATABASE_URL: sqlite+aiosqlite:////data/l4_app.db
+  AICODING_L4_DATABASE_URL: postgresql+asyncpg://aicoding:aicoding@host.docker.internal:55432/aicoding
   AICODING_DATA_DIR: /data
   AICODING_TRACE_DIR: /traces
 ```

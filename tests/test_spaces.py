@@ -17,11 +17,11 @@ from app_server.core.spaces.text import count_tokens, tokenize
 from app_server.core.store import create_database
 
 
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 def _settings(**overrides) -> Settings:
     base = dict(
         chunk_size=200,
         chunk_overlap=30,
-        embedding_dim=64,
         retrieval_top_k=4,
         bm25_k1=1.5,
         bm25_b=0.75,
@@ -36,7 +36,7 @@ def _run(coro):
 
 async def _engine() -> tuple[SpaceEngine, Settings]:
     settings = _settings()
-    db = create_database("sqlite+aiosqlite:///:memory:")
+    db = create_test_database()
     await db.init()
     return SpaceEngine(db, settings), settings
 

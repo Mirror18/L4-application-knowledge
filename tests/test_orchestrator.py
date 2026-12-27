@@ -22,6 +22,7 @@ from app_server.core.store import create_database
 from app_server.trace import Tracer
 
 
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 class FakeLLM:
     def __init__(self) -> None:
         self.calls: list[list[dict]] = []
@@ -91,7 +92,7 @@ def _build(profile=None):
         max_retries=0,
         retry_backoff_seconds=0.0,
     )
-    db = create_database("sqlite+aiosqlite:///:memory:")
+    db = create_test_database()
     return db, settings, profile
 
 

@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
-    JSON,
     Boolean,
     DateTime,
     Float,
@@ -18,7 +17,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from pgvector.sqlalchemy import Vector
 
 
 def utcnow() -> datetime:
@@ -42,7 +43,7 @@ class SpaceRow(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     tenant_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -63,12 +64,12 @@ class ArtifactRow(Base):
     raw_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(32), default="indexed")
-    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)
+    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ChunkRow(Base):
-    """混合检索切片表。embedding 存于 metadata 的 `embedding` 键（SQLite/PG 兼容）。"""
+    """混合检索切片表：embedding 存于 pgvector `vector(256)` 列。"""
 
     __tablename__ = "chunks"
     __table_args__ = (Index("idx_chunks_space_artifact", "space_id", "artifact_id"),)
@@ -85,8 +86,8 @@ class ChunkRow(Base):
     token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     line_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     line_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    vector_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)
+    embedding: Mapped[list[float]] = mapped_column(Vector(256), nullable=False)
+    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -129,7 +130,7 @@ class TaskRow(Base):
     app_type: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    input_params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    input_params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     output_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
@@ -159,8 +160,8 @@ class TaskStepRow(Base):
     step_name: Mapped[str] = mapped_column(String(128), nullable=False)
     step_type: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="running")
-    input_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    output_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    output_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     tokens_used: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
@@ -219,7 +220,7 @@ class ChatThreadRow(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    selected_space_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    selected_space_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

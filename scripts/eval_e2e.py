@@ -114,7 +114,11 @@ def _settings(mode: str, tmp_dir: Path, **overrides) -> Settings:
         gateway_key=os.getenv("AICODING_GATEWAY_KEY", "default_key"),
         default_model=os.getenv("AICODING_DEFAULT_MODEL", "qwen3-0.6b"),
         search_provider="local",
-        database_url=f"sqlite+aiosqlite:///{tmp_dir / 'eval.db'}",
+        database_url=__import__("os").environ.get(
+            "AICODING_L4_DATABASE_URL",
+            "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding",
+        ),
+        db_schema=__import__("os").environ.get("AICODING_L4_DB_SCHEMA", "l4"),
         data_dir=tmp_dir / "data",
         trace_dir=tmp_dir / "traces",
         chunk_size=300,

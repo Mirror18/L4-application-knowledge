@@ -11,18 +11,19 @@ from fastapi.testclient import TestClient
 from app_server.api.app import create_app
 from app_server.config import Settings
 from tests.fakes import ContentSandbox, FakeOrchestrator, ops_content_check
+from tests.conftest import TEST_DATABASE_URL, TEST_SCHEMA
 
 
 def _settings(tmp_path: Path, **overrides) -> Settings:
     base = dict(
         llm_mode="mock",
         search_provider="local",
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'l4_test.db'}",
+        database_url=TEST_DATABASE_URL,
+        db_schema=TEST_SCHEMA,
         data_dir=tmp_path / "data",
         trace_dir=tmp_path / "traces",
         chunk_size=300,
         chunk_overlap=40,
-        embedding_dim=128,
         retrieval_top_k=5,
         max_retries=0,
         retry_backoff_seconds=0.0,

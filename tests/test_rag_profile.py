@@ -17,6 +17,7 @@ from app_server.trace import Tracer
 from tests.fakes import FakeOrchestrator
 
 
+from tests.conftest import create_test_database, TEST_DATABASE_URL, TEST_SCHEMA
 class ScriptedLLM:
     """按提示词内容返回脚本化答案的假 LLM。"""
 
@@ -45,7 +46,6 @@ def _settings(**overrides) -> Settings:
     base = dict(
         chunk_size=200,
         chunk_overlap=30,
-        embedding_dim=64,
         retrieval_top_k=4,
         max_retries=0,
         retry_backoff_seconds=0.0,
@@ -56,7 +56,7 @@ def _settings(**overrides) -> Settings:
 
 async def _setup(answer_builder=None):
     settings = _settings()
-    db = create_database("sqlite+aiosqlite:///:memory:")
+    db = create_test_database()
     await db.init()
     engine = SpaceEngine(db, settings)
     llm = ScriptedLLM(answer_builder)

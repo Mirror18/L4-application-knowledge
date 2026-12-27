@@ -12,7 +12,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 
 def _now_iso() -> str:
@@ -39,17 +39,36 @@ class StreamEvent:
 class EventStream:
     """任务级 SSE 事件总线（单进程内存实现）。"""
 
-    def __init__(self, *, max_history: int = 500) -> None:
+    def __init__(
+        self,
+        *,
+        max_history: int = 500,
+        publish_hook: Callable[[str, StreamEvent], None] | None = None,
+    ) -> None:
         self._subscribers: dict[str, set[asyncio.Queue[StreamEvent]]] = {}
         self._history: dict[str, deque[StreamEvent]] = {}
         self._max_history = max_history
         self._closed: set[str] = set()
+        self._publish_hook = publish_hook
+
+    def set_publish_hook(self, publish_hook: Callable[[str, StreamEvent], None] | None) -> None:
+        """设置跨节点事件发布回调（如 RabbitMQ）。"""
+        self._publish_hook = publish_hook
 
     # ------------------------------------------------------------------ 发布
 
     def publish(self, task_id: str, event: str, data: dict[str, Any] | None = None) -> StreamEvent:
         """向任务的所有订阅者广播事件，并追加到历史缓冲。"""
         stream_event = StreamEvent(event=event, data={"task_id": task_id, **(data or {})})
+        self._fanout(task_id, stream_event)
+        if self._publish_hook is not None:
+            try:
+                self._publish_hook(task_id, stream_event)
+            except Exception:  # noqa: BLE001 - 消息总线失败不阻塞本地事件
+                pass
+        return stream_event
+
+    def _fanout(self, task_id: str, stream_event: StreamEvent) -> None:
         history = self._history.setdefault(task_id, deque(maxlen=self._max_history))
         history.append(stream_event)
         for queue in list(self._subscribers.get(task_id, set())):
@@ -59,6 +78,29 @@ class EventStream:
                 try:
                     queue.get_nowait()
                     queue.put_nowait(stream_event)
+                except Exception:
+                    pass
+
+    def publish_local(
+        self,
+        task_id: str,
+        event: str,
+        data: dict[str, Any] | None = None,
+        *,
+        ts: str | None = None,
+    ) -> StreamEvent:
+        """仅注入本节点订阅者（用于消费其他节点经 MQ 广播的事件）。"""
+        stream_event = StreamEvent(
+            event=event,
+            data={"task_id": task_id, **(data or {})},
+            ts=ts or _now_iso(),
+        )
+        self._fanout(task_id, stream_event)
+        if event == "done":
+            self._closed.add(task_id)
+            for queue in list(self._subscribers.get(task_id, set())):
+                try:
+                    queue.put_nowait(StreamEvent(event="__close__"))
                 except Exception:
                     pass
         return stream_event

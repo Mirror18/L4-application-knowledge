@@ -239,6 +239,7 @@ class ArtifactRepository:
         chunk_index: int,
         content: str,
         token_count: int,
+        embedding: list[float],
         line_start: int | None = None,
         line_end: int | None = None,
         metadata: dict[str, Any] | None = None,
@@ -253,6 +254,7 @@ class ArtifactRepository:
             token_count=token_count,
             line_start=line_start,
             line_end=line_end,
+            embedding=list(embedding),
             extra=metadata or {},
         )
         self.session.add(row)
@@ -275,6 +277,31 @@ class ArtifactRepository:
         )
         await self.session.flush()
         return int(result.rowcount or 0)
+
+    async def search_chunks(
+        self,
+        space_ids: list[str],
+        query_embedding: list[float],
+        *,
+        artifact_ids: list[str] | None = None,
+    ) -> list[tuple[ChunkRow, ArtifactRow, float]]:
+        """在指定空间内用 pgvector 计算向量相似度（1 - cosine distance）。"""
+        if not space_ids:
+            return []
+        distance = ChunkRow.embedding.cosine_distance(list(query_embedding)).label("distance")
+        stmt = (
+            select(ChunkRow, ArtifactRow, distance)
+            .join(ArtifactRow, ArtifactRow.id == ChunkRow.artifact_id)
+            .where(ChunkRow.space_id.in_(space_ids))
+        )
+        if artifact_ids:
+            stmt = stmt.where(ChunkRow.artifact_id.in_(artifact_ids))
+        stmt = stmt.order_by(distance)
+        result = await self.session.execute(stmt)
+        return [
+            (chunk, artifact, 1.0 - float(dist))
+            for chunk, artifact, dist in result.all()
+        ]
 
     async def list_chunks(
         self,

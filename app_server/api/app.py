@@ -24,6 +24,7 @@ from app_server.apps.rag import RagProfile
 from app_server.apps.research import ResearchProfile
 from app_server.clients import create_clients
 from app_server.config import Settings, ensure_runtime_dirs, load_settings
+from app_server.core.messaging import RabbitMQEventBus
 from app_server.core.orchestrator import EventStream, TaskManager
 from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database
@@ -45,11 +46,29 @@ async def _build_state(
 ) -> AppState:
     """构造运行时状态：数据库、空间引擎、客户端、任务管理器与三大 Profile。"""
     ensure_runtime_dirs(settings)
-    database = create_database(settings.database_url)
+    database = create_database(settings.database_url, schema=settings.db_schema)
     await database.init()
     space_engine = SpaceEngine(database, settings)
     clients = create_clients(settings)
     stream = EventStream()
+    messaging: RabbitMQEventBus | None = None
+    if settings.mq_url:
+        messaging = RabbitMQEventBus(settings.mq_url)
+
+        def _publish_hook(task_id: str, stream_event: Any) -> None:
+            import asyncio
+
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            loop.create_task(
+                messaging.publish_task_event(
+                    task_id, stream_event.event, stream_event.data, stream_event.ts
+                )
+            )
+
+        stream.set_publish_hook(_publish_hook)
     tracer = Tracer(settings.trace_dir)
     task_manager = TaskManager(
         database=database,
@@ -77,6 +96,7 @@ async def _build_state(
         stream=stream,
         clients=clients,
         tracer=tracer,
+        messaging=messaging,
     )
 
 
@@ -102,10 +122,24 @@ def create_app(
         runtime = state or await _build_state(
             resolved_settings, orchestrator=orchestrator, coding_sandbox=coding_sandbox
         )
+        if getattr(runtime, "messaging", None) is not None:
+            async def _on_remote_event(payload: dict[str, Any]) -> None:
+                if payload.get("origin") == runtime.messaging.instance_id:
+                    return
+                runtime.stream.publish_local(
+                    str(payload.get("task_id") or ""),
+                    str(payload.get("event") or "message"),
+                    payload.get("data") or {},
+                    ts=payload.get("ts"),
+                )
+
+            await runtime.messaging.start(_on_remote_event)
         app.state.runtime = runtime
         try:
             yield
         finally:
+            if getattr(runtime, "messaging", None) is not None:
+                await runtime.messaging.stop()
             if state is None:
                 await runtime.clients.aclose()
                 await runtime.database.close()

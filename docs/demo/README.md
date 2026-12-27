@@ -29,9 +29,9 @@
 
 ```bash
 # 1) 启动后端（Mock 模式，干净数据库）
-rm -f data/demo.db*
+# 清库请重建 l4 schema 后重新执行 Flyway 迁移
 AICODING_LLM_MODE=mock AICODING_SEARCH_PROVIDER=local \
-  DATABASE_URL="sqlite+aiosqlite:///./data/demo.db" \
+  AICODING_L4_DATABASE_URL="postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding" \
   .venv/bin/python -m uvicorn app_server.api.app:app --host 127.0.0.1 --port 8400 &
 
 # 2) 启动前端

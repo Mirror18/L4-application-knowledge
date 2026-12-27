@@ -10,18 +10,48 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ENV_PREFIX = "AICODING_"
 
 
-def _env(name: str, default: str) -> str:
+def _dotenv_values() -> dict[str, str]:
+    """读取层根目录 .env，作为未显式设置时的本地兜底默认值。"""
+    env_file = Path(__file__).resolve().parents[1] / ".env"
+    values: dict[str, str] = {}
+    if not env_file.is_file():
+        return values
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            values[key] = value
+    return values
+
+
+_DOTENV: dict[str, str] = _dotenv_values()
+
+
+def _raw_env(name: str) -> str | None:
+    """进程环境变量优先，其次层根目录 .env 兜底。"""
     value = os.getenv(name)
+    if value not in (None, ""):
+        return value
+    dotenv_value = _DOTENV.get(name)
+    return dotenv_value if dotenv_value not in (None, "") else None
+
+
+def _env(name: str, default: str) -> str:
+    value = _raw_env(name)
     return value if value not in (None, "") else default
 
 
 def _env_float(name: str, default: float) -> float:
-    raw = os.getenv(name)
+    raw = _raw_env(name)
     if raw in (None, ""):
         return default
     try:
@@ -31,7 +61,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _env_int(name: str, default: int) -> int:
-    raw = os.getenv(name)
+    raw = _raw_env(name)
     if raw in (None, ""):
         return default
     try:
@@ -48,8 +78,11 @@ class Settings(BaseModel):
     port: int = Field(default=8400)
     web_port: int = Field(default=8080)
 
-    # 存储配置
-    database_url: str = Field(default="sqlite+aiosqlite:///./data/l4_app.db")
+    # 存储配置（PostgreSQL + pgvector；schema 由 Flyway 迁移管理）
+    database_url: str = Field(
+        default="postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"
+    )
+    db_schema: str = Field(default="l4")
     data_dir: Path = Field(default=Path("./data"))
 
     # 下层服务调用契约 (Integration Contract)
@@ -78,6 +111,9 @@ class Settings(BaseModel):
     # 全链路追踪 Trace
     trace_dir: Path = Field(default=Path("./traces"))
 
+    # RabbitMQ（跨节点任务事件广播；为空则仅本节点 SSE）
+    mq_url: str | None = Field(default=None)
+
     # 检索参数
     chunk_size: int = Field(default=800)
     chunk_overlap: int = Field(default=100)
@@ -85,6 +121,20 @@ class Settings(BaseModel):
     retrieval_top_k: int = Field(default=6)
     bm25_k1: float = Field(default=1.5)
     bm25_b: float = Field(default=0.75)
+
+    @field_validator("database_url")
+    @classmethod
+    def _check_database_url(cls, value: str) -> str:
+        if not value.startswith(("postgresql+asyncpg://", "postgresql://", "postgres://")):
+            raise ValueError("database_url 必须是 PostgreSQL 连接串（postgresql+asyncpg://...）")
+        return value
+
+    @field_validator("embedding_dim")
+    @classmethod
+    def _check_embedding_dim(cls, value: int) -> int:
+        if value != 256:
+            raise ValueError("embedding_dim 必须为 256（与 pgvector vector(256) schema 对齐）")
+        return value
 
     # 联网抓取
     web_fetch_timeout_seconds: float = Field(default=15.0)
@@ -99,8 +149,10 @@ def load_settings() -> Settings:
         port=_env_int("PORT", 8400),
         web_port=_env_int("WEB_PORT", 8080),
         database_url=_env(
-            "DATABASE_URL", "sqlite+aiosqlite:///./data/l4_app.db"
+            "AICODING_L4_DATABASE_URL",
+            _env("DATABASE_URL", "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"),
         ),
+        db_schema=_env("AICODING_L4_DB_SCHEMA", "l4"),
         data_dir=Path(_env("AICODING_DATA_DIR", "./data")),
         gateway_url=_env("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1").rstrip("/"),
         gateway_key=_env("AICODING_GATEWAY_KEY", "default_key"),
@@ -118,6 +170,7 @@ def load_settings() -> Settings:
         price_output_per_1m_usd=_env_float("AICODING_PRICE_OUTPUT_PER_1M_USD", 0.0),
         usd_to_rmb_rate=_env_float("AICODING_USD_TO_RMB_RATE", 7.2),
         trace_dir=Path(_env("AICODING_TRACE_DIR", "./traces")),
+        mq_url=(_raw_env("AICODING_RABBITMQ_URL") or _raw_env("AICODING_MQ_URL") or None),
         chunk_size=_env_int("AICODING_CHUNK_SIZE", 800),
         chunk_overlap=_env_int("AICODING_CHUNK_OVERLAP", 100),
         embedding_dim=_env_int("AICODING_EMBEDDING_DIM", 256),
@@ -137,4 +190,3 @@ def ensure_runtime_dirs(settings_obj: Settings) -> None:
 
 
 settings = load_settings()
-ensure_runtime_dirs(settings)

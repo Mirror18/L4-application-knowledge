@@ -14,7 +14,7 @@ from app_server.core.models.evidence import EvidenceItem
 from app_server.core.models.ids import new_id
 from app_server.core.models.space import SpaceCreate, SpaceRead
 from app_server.core.spaces.chunking import chunk_text
-from app_server.core.spaces.embeddings import cosine_similarity, embed_text
+from app_server.core.spaces.embeddings import embed_text
 from app_server.core.spaces.text import count_tokens, tokenize
 from app_server.core.store.db import Database
 from app_server.core.store.repository import Repositories
@@ -156,7 +156,6 @@ class SpaceEngine:
                 )
             for draft in drafts:
                 chunk_meta = {
-                    "embedding": embed_text(draft.content, dim),
                     "kind": kind,
                     "content_hash": content_hash,
                 }
@@ -171,6 +170,7 @@ class SpaceEngine:
                     token_count=draft.token_count,
                     line_start=draft.line_start,
                     line_end=draft.line_end,
+                    embedding=embed_text(draft.content, dim),
                     metadata=chunk_meta,
                 )
             return {
@@ -256,33 +256,19 @@ class SpaceEngine:
         if not space_ids or not query.strip():
             return []
         top_k = top_k or self.settings.retrieval_top_k
-        async with self.database.session() as session:
-            repos = Repositories(session)
-            rows: list[tuple[ChunkRow, ArtifactRow]] = []
-            for space_id in space_ids:
-                artifacts = await repos.artifacts.list_artifacts(space_id)
-                artifact_map: dict[str, ArtifactRow] = {}
-                for artifact in artifacts:
-                    if artifact_ids and artifact.id not in artifact_ids:
-                        continue
-                    artifact_map[artifact.id] = artifact
-                if not artifact_map:
-                    continue
-                for chunk in await repos.artifacts.list_chunks(space_id):
-                    artifact = artifact_map.get(chunk.artifact_id)
-                    if artifact is None:
-                        continue
-                    rows.append((chunk, artifact))
-        if not rows:
-            return []
-
         query_vec = embed_text(query, self.settings.embedding_dim)
         query_tokens = tokenize(query)
-        dense_scores: list[float] = []
-        for chunk, _ in rows:
-            vector = (chunk.extra or {}).get("embedding") or []
-            dense_scores.append(cosine_similarity(query_vec, vector))
-
+        async with self.database.session() as session:
+            repos = Repositories(session)
+            matched = await repos.artifacts.search_chunks(
+                space_ids, query_vec, artifact_ids=artifact_ids
+            )
+        if not matched:
+            return []
+        rows: list[tuple[ChunkRow, ArtifactRow]] = [
+            (chunk, artifact) for chunk, artifact, _ in matched
+        ]
+        dense_scores: list[float] = [float(score) for _, _, score in matched]
         bm25_scores = self._bm25(rows, query_tokens)
         dense_norm = _minmax(dense_scores)
         bm25_norm = _minmax(bm25_scores)

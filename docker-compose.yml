@@ -30,8 +30,10 @@ services:
       AICODING_LLM_MODE: ${AICODING_LLM_MODE:-mock}
       AICODING_SEARCH_PROVIDER: ${AICODING_SEARCH_PROVIDER:-local}
       AICODING_SANDBOX_MODE: ${AICODING_SANDBOX_MODE:-l2}
-      # ---- 存储与 Trace
-      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////data/l4_app.db}
+      # ---- 存储（共享 PostgreSQL 的 l4 schema；Flyway 迁移先由根仓库 ./scripts/infra-up.sh 执行）
+      AICODING_L4_DATABASE_URL: ${AICODING_L4_DATABASE_URL:-postgresql+asyncpg://aicoding:aicoding@host.docker.internal:55432/aicoding}
+      AICODING_L4_DB_SCHEMA: ${AICODING_L4_DB_SCHEMA:-l4}
+      AICODING_RABBITMQ_URL: ${AICODING_RABBITMQ_URL:-amqp://aicoding:aicoding@host.docker.internal:5672/}
       AICODING_DATA_DIR: /data
       AICODING_TRACE_DIR: /traces
       AICODING_RETRIEVAL_TOP_K: ${AICODING_RETRIEVAL_TOP_K:-6}

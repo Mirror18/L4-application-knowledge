@@ -25,7 +25,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     WEB_PORT=8080 \
     AICODING_DATA_DIR=/data \
     AICODING_TRACE_DIR=/traces \
-    DATABASE_URL=sqlite+aiosqlite:////data/l4_app.db
+    AICODING_L4_DATABASE_URL=postgresql+asyncpg://aicoding:aicoding@host.docker.internal:55432/aicoding \
+    AICODING_L4_DB_SCHEMA=l4 \
+    AICODING_RABBITMQ_URL=amqp://aicoding:aicoding@host.docker.internal:5672/
 
 WORKDIR /app
 
