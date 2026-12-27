@@ -1,6 +1,6 @@
 # 5 分钟本地快速上手（Quickstart）
 
-> 目标：用内置 Mock 模型 + 本地 SQLite 快速跑通 **空间导入 → RAG 问答 → Deep Research → Coding Agent 审批**。
+> 目标：用内置 Mock 模型 + 共享 PostgreSQL 快速跑通 **空间导入 → RAG 问答 → Deep Research → Coding Agent 审批**。
 > 任务编排已统一委托 L3 工作流引擎（需先启动 L3；Coding 测试沙箱需启动 L2 `test_runner` MCP）。
 > 一键联调推荐直接使用仓库根目录 `./scripts/up.sh`（拉起 L0–L4）。
 
@@ -90,7 +90,7 @@ curl -s -X POST "http://127.0.0.1:8400/v1/spaces/$SPACE/documents" \
 ```bash
 ls -la traces/trace.jsonl          # 全链路 Trace JSONL
 grep '"layer": "L4"' traces/trace.jsonl | tail -3
-ls -la data/l4_app.db              # SQLite（WAL 模式）
+psql "$AICODING_L4_DATABASE_URL" -c '\dt l4.*'   # PostgreSQL l4 schema 表
 ```
 
 ---

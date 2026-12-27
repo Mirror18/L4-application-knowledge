@@ -84,7 +84,7 @@ def _clean_tables(_schema_ready) -> None:
 
 
 def create_test_database():
-    """构造指向测试 schema 的 Database（替代旧 SQLite 内存库）。"""
+    """构造指向测试 schema 的 Database（PostgreSQL 测试 schema）。"""
     from app_server.core.store import create_database
 
     return create_database(TEST_DATABASE_URL, schema=TEST_SCHEMA)

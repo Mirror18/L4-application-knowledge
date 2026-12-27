@@ -44,7 +44,7 @@
 │   ├── spaces/        (多模态知识空间: 文档/代码/快照)    │
 │   ├── evidence/      (证据收集池、反幻觉 Verifier)       │
 │   ├── orchestrator/  (任务生命周期状态机、SSE 事件广播)   │
-│   └── store/         (SQLAlchemy 2.0 Async: SQLite / PG) │
+│   └── store/         (SQLAlchemy 2.0 Async: PostgreSQL/asyncpg) │
 ├──────────────────────────────────────────────────────────┤
 │ 契约客户端 (Clients)                                     │
 │   ├── L1 Gateway Client (:8100)  - 统一大模型路由与计费  │
@@ -58,7 +58,7 @@
 
 ## 三、快速上手 (Quick Start)
 
-### 1. 本地单机启动（默认自带 Mock 与本地 SQLite，无需外部复杂依赖）
+### 1. 本地单机启动（默认自带 Mock 模型 + 共享 PostgreSQL，需先启动基础设施）
 
 ```bash
 # 1. 克隆代码并进入目录

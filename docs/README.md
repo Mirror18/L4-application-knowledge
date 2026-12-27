@@ -30,7 +30,7 @@
 
 适合第一次接触本系统的开发者，跟随步骤完整走通：
 
-- [快速上手指南 (本地单机运行)](tutorials/quickstart-local.md)：使用内置 Mock 模型与 SQLite，5 分钟跑通三大应用。
+- [快速上手指南 (本地单机运行)](tutorials/quickstart-local.md)：使用内置 Mock 模型与 PostgreSQL，5 分钟跑通三大应用。
 - [腾讯云一键部署指南](tutorials/deploy-to-tencent-cloud.md)：通过 Docker Compose / docker run 与 Nginx 发布到腾讯云公网环境。
 
 ## 2. 操作指南 How-to Guides（面向特定任务的解决方案）

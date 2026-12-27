@@ -127,6 +127,11 @@ class Settings(BaseModel):
     def _check_database_url(cls, value: str) -> str:
         if not value.startswith(("postgresql+asyncpg://", "postgresql://", "postgres://")):
             raise ValueError("database_url 必须是 PostgreSQL 连接串（postgresql+asyncpg://...）")
+        # 统一变量 AICODING_DATABASE_URL 常见形态为 postgresql://，规整为 asyncpg 驱动
+        if value.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + value[len("postgresql://"):]
+        if value.startswith("postgres://"):
+            return "postgresql+asyncpg://" + value[len("postgres://"):]
         return value
 
     @field_validator("embedding_dim")
@@ -150,7 +155,10 @@ def load_settings() -> Settings:
         web_port=_env_int("WEB_PORT", 8080),
         database_url=_env(
             "AICODING_L4_DATABASE_URL",
-            _env("DATABASE_URL", "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"),
+            _env(
+                "AICODING_DATABASE_URL",
+                _env("DATABASE_URL", "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"),
+            ),
         ),
         db_schema=_env("AICODING_L4_DB_SCHEMA", "l4"),
         data_dir=Path(_env("AICODING_DATA_DIR", "./data")),

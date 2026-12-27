@@ -35,7 +35,12 @@ class Database:
     """PostgreSQL 异步连接池管理器。"""
 
     def __init__(self, url: str | None = None, *, schema: str | None = None) -> None:
-        self.url = url or os.environ.get("AICODING_L4_DATABASE_URL", DEFAULT_DATABASE_URL)
+        self.url = (
+            url
+            or os.environ.get("AICODING_L4_DATABASE_URL")
+            or os.environ.get("AICODING_DATABASE_URL")
+            or DEFAULT_DATABASE_URL
+        )
         if self.url.startswith("postgresql://"):
             self.url = "postgresql+asyncpg://" + self.url[len("postgresql://"):]
         elif self.url.startswith("postgres://"):
