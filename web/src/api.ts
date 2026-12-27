@@ -2,15 +2,15 @@
 
 import type {
   AppType,
-  Citation,
+  ConnectionMode,
   DiffPatch,
   SearchHit,
   Space,
   StreamEvent,
+  StreamEventName,
   SystemInfo,
   Task,
   TaskStep,
-  UsageMetrics,
 } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) || "";
@@ -109,7 +109,10 @@ export const api = {
     top_k?: number;
     tenant_id?: string;
     async_mode?: boolean;
-  }) => request<any>("/v1/apps/rag/query", { method: "POST", body: JSON.stringify(payload) }),
+  }) => request<{ id?: string; task_id?: string }>("/v1/apps/rag/query", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
 
   // ---- Research
   researchTask: (payload: {
@@ -120,7 +123,7 @@ export const api = {
     fetch_pages?: boolean;
     async_mode?: boolean;
   }) =>
-    request<Task>("/v1/apps/research/tasks", {
+    request<{ id?: string; task_id?: string }>("/v1/apps/research/tasks", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -136,7 +139,7 @@ export const api = {
     require_approval?: boolean;
     async_mode?: boolean;
   }) =>
-    request<Task>("/v1/apps/coding/tasks", {
+    request<{ id?: string; task_id?: string }>("/v1/apps/coding/tasks", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -149,6 +152,19 @@ export const api = {
     }),
 };
 
+export const STREAM_EVENT_NAMES: StreamEventName[] = [
+  "task",
+  "step",
+  "evidence",
+  "metrics",
+  "spaces",
+  "subquestions",
+  "files",
+  "approval",
+  "approval_result",
+  "done",
+];
+
 /** 订阅任务 SSE 事件流（EventSource 不可用时降级为轮询事件历史）。 */
 export function subscribeTaskEvents(
   taskId: string,
@@ -156,6 +172,7 @@ export function subscribeTaskEvents(
     onEvent: (event: StreamEvent) => void;
     onDone?: (event: StreamEvent) => void;
     onError?: (error: string) => void;
+    onModeChange?: (mode: ConnectionMode) => void;
   },
 ): () => void {
   let closed = false;
@@ -168,6 +185,7 @@ export function subscribeTaskEvents(
     handlers.onEvent(event);
     if (event.event === "done") {
       handlers.onDone?.(event);
+      handlers.onModeChange?.("closed");
       cleanup();
     }
   };
@@ -185,7 +203,8 @@ export function subscribeTaskEvents(
   };
 
   const startPolling = () => {
-    if (pollTimer !== null) return;
+    if (closed || pollTimer !== null) return;
+    handlers.onModeChange?.("polling");
     const poll = async () => {
       if (closed) return;
       try {
@@ -208,19 +227,8 @@ export function subscribeTaskEvents(
   }
 
   source = new EventSource(`${API_BASE}/v1/tasks/${taskId}/events`);
-  const eventNames = [
-    "task",
-    "step",
-    "evidence",
-    "metrics",
-    "spaces",
-    "subquestions",
-    "files",
-    "approval",
-    "approval_result",
-    "done",
-  ];
-  for (const name of eventNames) {
+  handlers.onModeChange?.("sse");
+  for (const name of STREAM_EVENT_NAMES) {
     source.addEventListener(name, (raw: MessageEvent) => {
       try {
         const data = JSON.parse(raw.data);
@@ -232,7 +240,7 @@ export function subscribeTaskEvents(
   }
   source.onerror = () => {
     if (closed) return;
-    // 连接中断：关闭 EventSource，降级轮询补齐事件
+    // 连接中断：关闭 EventSource，降级轮询补齐事件（归约器幂等，历史回放安全）
     if (source) {
       source.close();
       source = null;
@@ -241,5 +249,3 @@ export function subscribeTaskEvents(
   };
   return cleanup;
 }
-
-export type { Citation, UsageMetrics };

@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { api, subscribeTaskEvents } from "../api";
+import { api } from "../api";
 import DiffViewer from "../components/DiffViewer.vue";
-import MarkdownView from "../components/MarkdownView.vue";
 import StepTimeline from "../components/StepTimeline.vue";
-import { addEvidenceEvent, applyMetrics, notify, refreshSpaces, setTask, store } from "../store";
-import type { DiffPatch, TaskStep } from "../types";
+import TaskResultCard from "../components/TaskResultCard.vue";
+import {
+  cancelCurrentTask,
+  notify,
+  refreshSpaces,
+  reviewPatch,
+  startTask,
+  store,
+} from "../store";
 
 const instruction = ref("");
 const filesText = ref("");
 const workdir = ref("");
 const selectedSpaceIds = ref<string[]>([]);
 const requireApproval = ref(true);
-const loading = ref(false);
-const reviewing = ref(false);
-const steps = ref<TaskStep[]>([]);
-const patches = ref<DiffPatch[]>([]);
+
+const session = () => store.sessions.coding;
 
 function toggleSpace(id: string) {
   if (selectedSpaceIds.value.includes(id)) {
@@ -27,14 +31,11 @@ function toggleSpace(id: string) {
 
 async function submit() {
   if (!instruction.value.trim()) {
-    notify("请输入修改要求");
+    notify("请输入修改要求", "warning");
     return;
   }
-  loading.value = true;
-  steps.value = [];
-  patches.value = [];
-  try {
-    const accepted = await api.codingTask({
+  await startTask("coding", () =>
+    api.codingTask({
       instruction: instruction.value.trim(),
       space_ids: selectedSpaceIds.value,
       files: filesText.value
@@ -44,75 +45,8 @@ async function submit() {
       workdir: workdir.value.trim() || undefined,
       require_approval: requireApproval.value,
       async_mode: true,
-    });
-    const taskId = accepted.id || (accepted as any).task_id;
-    subscribeTaskEvents(taskId, {
-      onEvent(event) {
-        if (event.event === "metrics") applyMetrics(event.data);
-        if (event.event === "evidence") addEvidenceEvent(event.data);
-        if (event.event === "step") void loadSteps(taskId);
-        if (event.event === "approval") {
-          // 任务挂起等待人工审批：流不会关闭，此处结束 loading 并刷新终态
-          loading.value = false;
-        }
-        if (event.event === "task" && event.data.status === "waiting_approval") {
-          loading.value = false;
-          void refreshTask(taskId);
-        }
-        if (event.event === "approval_result" || event.event === "done") {
-          loading.value = false;
-          void refreshTask(taskId);
-        }
-      },
-      async onDone() {
-        loading.value = false;
-        await refreshTask(taskId);
-      },
-      onError(message) {
-        notify(`事件流错误: ${message}`);
-      },
-    });
-  } catch (error) {
-    notify(`提交失败: ${error}`);
-    loading.value = false;
-  }
-}
-
-async function loadSteps(taskId: string) {
-  try {
-    const data = await api.getTaskSteps(taskId);
-    steps.value = data.steps;
-  } catch {
-    /* 忽略 */
-  }
-}
-
-async function refreshTask(taskId: string) {
-  try {
-    const task = await api.getTask(taskId);
-    setTask(task);
-    await loadSteps(taskId);
-    if (task.app_type === "coding") {
-      const result = await api.listPatches(taskId);
-      patches.value = result.patches;
-    }
-    if (task.status === "failed") notify(`任务失败: ${task.error_message || "未知错误"}`);
-  } catch (error) {
-    notify(`刷新任务失败: ${error}`);
-  }
-}
-
-async function handleReview(payload: { taskId: string; action: "approve" | "reject"; comment: string }) {
-  reviewing.value = true;
-  try {
-    await api.reviewTask(payload.taskId, payload.action, payload.comment);
-    notify(payload.action === "approve" ? "已批准合并" : "已拒绝补丁");
-    await refreshTask(payload.taskId);
-  } catch (error) {
-    notify(`审批失败: ${error}`);
-  } finally {
-    reviewing.value = false;
-  }
+    }),
+  );
 }
 
 onMounted(() => {
@@ -124,7 +58,7 @@ onMounted(() => {
   <div class="grid gap-4 lg:grid-cols-3">
     <section class="card lg:col-span-2">
       <h2 class="mb-1 text-lg font-semibold">Coding Agent</h2>
-      <p class="mb-4 text-sm text-slate-500">
+      <p class="mb-4 text-sm text-ink-muted">
         代码检索定位 → 生成 Unified Diff → 沙箱运行测试（失败自动反馈修正）→ 人工审批合并。
       </p>
 
@@ -135,7 +69,7 @@ onMounted(() => {
             v-for="space in store.spaces"
             :key="space.id"
             class="flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm"
-            :class="selectedSpaceIds.includes(space.id) ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-white'"
+            :class="selectedSpaceIds.includes(space.id) ? 'border-brand-500 bg-brand-50' : 'border-slate-200 bg-white'"
           >
             <input
               type="checkbox"
@@ -143,7 +77,7 @@ onMounted(() => {
               @change="toggleSpace(space.id)"
             />
             <span class="font-medium">{{ space.name }}</span>
-            <span class="badge bg-slate-100 text-slate-500">{{ space.space_type }}</span>
+            <span class="badge bg-slate-100 text-ink-muted">{{ space.space_type }}</span>
           </label>
         </div>
       </div>
@@ -169,38 +103,43 @@ onMounted(() => {
         </div>
       </div>
 
+      <div v-if="session().files.length" class="mb-3">
+        <p class="label">检索命中文件</p>
+        <div class="flex flex-wrap gap-1.5">
+          <span v-for="file in session().files" :key="file" class="badge bg-slate-100 font-mono text-slate-600">
+            {{ file }}
+          </span>
+        </div>
+      </div>
+
       <div class="mb-3 flex items-center justify-between">
-        <label class="flex items-center gap-2 text-sm text-slate-600">
+        <label class="flex items-center gap-2 text-sm text-ink-muted">
           <input v-model="requireApproval" type="checkbox" />
           生成补丁后需要人工审批
         </label>
-        <button class="btn-primary" :disabled="loading" @click="submit">
-          {{ loading ? "执行中…" : "生成补丁并验证" }}
+        <button class="btn-primary" :disabled="session().loading" @click="submit">
+          {{ session().loading ? "执行中…" : "生成补丁并验证" }}
         </button>
       </div>
 
-      <div v-if="store.task" class="mt-2">
-        <div class="mb-2 flex flex-wrap items-center gap-2">
-          <span class="badge" :class="store.task.status === 'waiting_approval' ? 'bg-amber-100 text-amber-700' : store.task.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : store.task.status === 'failed' ? 'bg-rose-100 text-rose-700' : 'bg-sky-100 text-sky-700'">
-            {{ store.task.status }}
-          </span>
-          <span class="text-xs text-slate-400">task {{ store.task.id }}</span>
-        </div>
-        <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
-          <MarkdownView :text="store.task.output_result || ''" />
-        </div>
-      </div>
+      <TaskResultCard
+        :session="session()"
+        title="执行结果"
+        @cancel="cancelCurrentTask('coding')"
+      />
 
-      <div class="mt-4">
-        <DiffViewer :patches="patches" :busy="reviewing" @review="handleReview" />
-      </div>
+      <DiffViewer
+        :patches="session().patches"
+        :busy="session().reviewBusy"
+        @review="(payload) => reviewPatch(payload.taskId, payload.action, payload.comment)"
+      />
     </section>
 
     <aside class="space-y-4">
-      <StepTimeline :steps="steps" :loading="loading" />
+      <StepTimeline :steps="session().steps" :loading="session().loading" />
       <div class="card">
-        <h3 class="mb-2 text-sm font-semibold text-slate-700">审批说明</h3>
-        <p class="text-xs text-slate-500">
+        <h3 class="mb-2 text-sm font-semibold text-ink-strong">审批说明</h3>
+        <p class="text-xs text-ink-muted">
           沙箱测试通过后任务会停在 <code class="rounded bg-amber-100 px-1">waiting_approval</code>，
           由人工点击「批准合并」或「拒绝」。拒绝后任务状态变为 <code class="rounded bg-slate-100 px-1">cancelled</code>。
         </p>

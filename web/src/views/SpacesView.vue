@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { api } from "../api";
 import { notify, refreshSpaces, store } from "../store";
+import type { SearchHit } from "../types";
 
 const name = ref("");
 const spaceType = ref<"document" | "code_repo" | "web_snapshot">("document");
@@ -13,11 +14,15 @@ const docUri = ref("");
 const docTitle = ref("");
 const docContent = ref("");
 const directory = ref("");
+
+const searchQuery = ref("");
+const searchHits = ref<SearchHit[]>([]);
+const searchBusy = ref(false);
 const busy = ref(false);
 
 async function createSpace() {
   if (!name.value.trim()) {
-    notify("请输入空间名称");
+    notify("请输入空间名称", "warning");
     return;
   }
   busy.value = true;
@@ -28,12 +33,12 @@ async function createSpace() {
       description: description.value.trim() || undefined,
       is_public: isPublic.value,
     });
-    notify("空间已创建");
+    notify("空间已创建", "success");
     name.value = "";
     description.value = "";
     await refreshSpaces();
   } catch (error) {
-    notify(`创建失败: ${error}`);
+    notify(`创建失败: ${error}`, "error");
   } finally {
     busy.value = false;
   }
@@ -41,7 +46,7 @@ async function createSpace() {
 
 async function uploadDocument() {
   if (!activeSpaceId.value || !docUri.value.trim() || !docContent.value.trim()) {
-    notify("请选择空间并填写 URI 与正文");
+    notify("请选择空间并填写 URI 与正文", "warning");
     return;
   }
   busy.value = true;
@@ -52,13 +57,13 @@ async function uploadDocument() {
       content: docContent.value,
       kind: "document",
     });
-    notify(result.skipped ? "内容未变化，已跳过" : `已入库，生成 ${result.chunk_count} 个切片`);
+    notify(result.skipped ? "内容未变化，已跳过" : `已入库，生成 ${result.chunk_count} 个切片`, "success");
     docUri.value = "";
     docTitle.value = "";
     docContent.value = "";
     await refreshSpaces();
   } catch (error) {
-    notify(`上传失败: ${error}`);
+    notify(`上传失败: ${error}`, "error");
   } finally {
     busy.value = false;
   }
@@ -66,16 +71,16 @@ async function uploadDocument() {
 
 async function mountDirectory() {
   if (!activeSpaceId.value || !directory.value.trim()) {
-    notify("请选择空间并填写目录路径");
+    notify("请选择空间并填写目录路径", "warning");
     return;
   }
   busy.value = true;
   try {
     const result = await api.mountDirectory(activeSpaceId.value, directory.value.trim());
-    notify(`已挂载 ${result.count} 个文件`);
+    notify(`已挂载 ${result.count} 个文件`, "success");
     await refreshSpaces();
   } catch (error) {
-    notify(`挂载失败: ${error}`);
+    notify(`挂载失败: ${error}`, "error");
   } finally {
     busy.value = false;
   }
@@ -85,10 +90,29 @@ async function removeSpace(spaceId: string) {
   if (!confirm("确定删除该空间及其全部切片与证据？")) return;
   try {
     await api.deleteSpace(spaceId);
-    notify("空间已删除");
+    notify("空间已删除", "success");
     await refreshSpaces();
   } catch (error) {
-    notify(`删除失败: ${error}`);
+    notify(`删除失败: ${error}`, "error");
+  }
+}
+
+async function runSearch() {
+  if (!searchQuery.value.trim()) {
+    notify("请输入检索词", "warning");
+    return;
+  }
+  searchBusy.value = true;
+  try {
+    const { hits } = await api.searchSpaces(
+      searchQuery.value.trim(),
+      activeSpaceId.value ? [activeSpaceId.value] : [],
+    );
+    searchHits.value = hits;
+  } catch (error) {
+    notify(`检索失败: ${error}`, "error");
+  } finally {
+    searchBusy.value = false;
   }
 }
 
@@ -117,7 +141,7 @@ onMounted(() => {
         <p class="label">描述（用于语义路由）</p>
         <input v-model="description" class="input" placeholder="包含退款、发票、售后等客服文档" />
       </div>
-      <label class="mb-3 flex items-center gap-2 text-sm text-slate-600">
+      <label class="mb-3 flex items-center gap-2 text-sm text-ink-muted">
         <input v-model="isPublic" type="checkbox" />
         公共空间（所有租户可见）
       </label>
@@ -160,14 +184,39 @@ onMounted(() => {
           </button>
         </div>
       </div>
+
+      <div class="mt-4 border-t border-slate-100 pt-4">
+        <p class="label">混合检索验证（Dense + BM25）</p>
+        <div class="flex gap-2">
+          <input
+            v-model="searchQuery"
+            class="input"
+            placeholder="输入关键词验证命中切片"
+            @keyup.enter="runSearch"
+          />
+          <button class="btn-secondary whitespace-nowrap" :disabled="searchBusy" @click="runSearch">
+            {{ searchBusy ? "检索中…" : "检索" }}
+          </button>
+        </div>
+        <ul v-if="searchHits.length" class="mt-2 space-y-1">
+          <li v-for="hit in searchHits" :key="hit.chunk_id" class="panel text-xs">
+            <div class="flex justify-between gap-2">
+              <span class="truncate font-mono text-ink-strong">{{ hit.uri }}</span>
+              <span class="badge bg-brand-100 text-brand-700">{{ hit.score.toFixed(3) }}</span>
+            </div>
+            <p class="mt-1 line-clamp-2 text-ink-muted">{{ hit.content }}</p>
+          </li>
+        </ul>
+        <p v-else-if="searchBusy" class="mt-2 text-xs text-ink-faint">检索中…</p>
+      </div>
     </section>
 
     <section class="card">
       <div class="mb-3 flex items-center justify-between">
         <h2 class="text-lg font-semibold">已有空间</h2>
-        <button class="btn-secondary" @click="refreshSpaces">刷新</button>
+        <button class="btn-secondary py-1 text-xs" @click="refreshSpaces">刷新</button>
       </div>
-      <div v-if="store.spaces.length === 0" class="text-sm text-slate-400">暂无空间</div>
+      <div v-if="store.spaces.length === 0" class="empty-state">暂无空间，请在左侧创建</div>
       <ul class="space-y-2">
         <li
           v-for="space in store.spaces"
@@ -176,15 +225,15 @@ onMounted(() => {
         >
           <div class="flex items-center justify-between gap-2">
             <div>
-              <p class="text-sm font-medium text-slate-800">{{ space.name }}</p>
-              <p class="text-xs text-slate-400">{{ space.id }} · {{ space.space_type }}</p>
+              <p class="text-sm font-medium text-ink-strong">{{ space.name }}</p>
+              <p class="text-xs text-ink-faint">{{ space.id }} · {{ space.space_type }}</p>
             </div>
             <button class="text-xs text-rose-500 hover:underline" @click="removeSpace(space.id)">
               删除
             </button>
           </div>
-          <p v-if="space.description" class="mt-1 text-xs text-slate-500">{{ space.description }}</p>
-          <div class="mt-1 flex flex-wrap gap-2 text-xs text-slate-500">
+          <p v-if="space.description" class="mt-1 text-xs text-ink-muted">{{ space.description }}</p>
+          <div class="mt-1 flex flex-wrap gap-2 text-xs text-ink-muted">
             <span class="badge bg-slate-100">{{ space.is_public ? "公共" : "私有" }}</span>
             <span v-if="space.stats">
               资产 {{ space.stats.artifacts }} · 切片 {{ space.stats.chunks }} · 证据 {{ space.stats.evidences }}

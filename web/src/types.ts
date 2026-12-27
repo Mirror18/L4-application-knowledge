@@ -1,6 +1,22 @@
 /** 与后端 REST API 对齐的前端类型定义。 */
 
 export type AppType = "research" | "coding" | "rag";
+export type TabKey = AppType | "spaces";
+
+export type TaskStatus =
+  | "pending"
+  | "running"
+  | "waiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type StepStatus =
+  | "pending"
+  | "running"
+  | "waiting_approval"
+  | "completed"
+  | "failed";
 
 export interface SpaceStats {
   artifacts: number;
@@ -53,7 +69,7 @@ export interface TaskStep {
   step_index: number;
   step_name: string;
   step_type: string;
-  status: "pending" | "running" | "waiting_approval" | "completed" | "failed";
+  status: StepStatus;
   input_payload: Record<string, unknown>;
   output_payload: Record<string, unknown>;
   tokens_used: number;
@@ -79,7 +95,7 @@ export interface Task {
   id: string;
   app_type: AppType;
   title: string;
-  status: "pending" | "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+  status: TaskStatus;
   input_params: Record<string, unknown>;
   output_result?: string | null;
   total_tokens: number;
@@ -103,10 +119,40 @@ export interface UsageMetrics {
   latency_ms?: number;
 }
 
-export interface StreamEvent {
-  event: string;
+export type StreamEventName =
+  | "task"
+  | "step"
+  | "evidence"
+  | "metrics"
+  | "spaces"
+  | "subquestions"
+  | "files"
+  | "approval"
+  | "approval_result"
+  | "done";
+
+export interface StreamEvent<N extends StreamEventName = StreamEventName> {
+  event: N;
   data: Record<string, any>;
   ts: string;
+}
+
+export type ConnectionMode = "idle" | "sse" | "polling" | "closed";
+
+/** 每个应用独立持有一份任务上下文，切 Tab 不串台、后台订阅不中断。 */
+export interface TaskSession {
+  appType: AppType;
+  taskId: string | null;
+  task: Task | null;
+  steps: TaskStep[];
+  patches: DiffPatch[];
+  subquestions: string[];
+  files: string[];
+  routedSpaces: string[];
+  loading: boolean;
+  connection: ConnectionMode;
+  error: string | null;
+  reviewBusy: boolean;
 }
 
 export interface SystemInfo {
@@ -134,4 +180,9 @@ export interface SearchHit {
   dense_score: number;
   bm25_score: number;
   content: string;
+}
+
+export interface ToastMessage {
+  message: string;
+  tone: "info" | "success" | "warning" | "error";
 }

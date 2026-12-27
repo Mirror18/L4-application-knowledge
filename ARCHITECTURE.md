@@ -332,7 +332,8 @@ docs/
     ├── kernel-profile-architecture.md  # 为什么三大应用共享一个内核？
     ├── hallucination-and-citation.md   # 证据闭环：不可篡改快照与反幻觉校验机制
     ├── multi-space-retrieval.md        # 多知识空间语义路由与 Dense/Sparse 混合重排机制
-    └── trace-and-cost-topology.md      # 全链路追踪拓扑与 Token/成本核算实现原理
+    ├── trace-and-cost-topology.md      # 全链路追踪拓扑与 Token/成本核算实现原理
+    └── frontend-design-architecture.md # 前端设计架构：信息架构/设计系统/状态归约/组件边界
 ```
 
 ---
@@ -342,9 +343,12 @@ docs/
 前端使用 **Vue 3 + Vite + TailwindCSS** 搭建单页工作台，运行在 `:8080`：
 1. **工作台顶部应用切换器**：
    - `Deep Research`：输入研究主题 ➔ 展示子问题动态拆解树 ➔ 实时抓取流 ➔ 最终带可点击来源引用的长报告；
-   - `Coding Agent`：选择代码空间/输入修复要求 ➔ 展示文件检索范围 ➔ 生成 Diff 视图（支持 Side-by-Side 与 Inline） ➔ 展示沙箱测试运行结果 ➔ 提供审批“合并/放弃”操作；
-   - `Multi-Space RAG`：勾选公共知识库与私有租户空间 ➔ 多轮检索对话 ➔ 段落级引用高亮；
+   - `Coding Agent`：选择代码空间/输入修复要求 ➔ 展示文件检索范围 ➔ 生成 Unified Diff 视图（支持折叠预览与完整展开） ➔ 展示沙箱测试运行结果 ➔ 提供审批“合并/拒绝”操作；
+   - `Multi-Space RAG`：勾选公共知识库与私有租户空间 ➔ 混合检索问答 ➔ 段落级引用角标；
+   - `空间管理`：空间 CRUD、文档导入、代码目录挂载与 Dense+BM25 检索验证。
 2. **全局共享组件**：
-   - `EvidenceDrawer`：点击页面任何引用徽章 `[1]`，抽屉自动滑出，展示对应的文件行号、URL、快照时间与不可篡改原文；
-   - `CostMetrics`：右上角实时看板，显示当前任务消耗的 Token（Prompt/Completion）、耗时毫秒数以及计费网关折算的花费（USD/RMB）；
-   - `StepTimeline`：基于 SSE 事件的实时步骤执行时序面板。
+   - `EvidenceDrawer`：点击页面任何引用徽章 `[1]`，抽屉自动滑出，展示对应的文件行号、URL、论断原文与不可篡改原文快照（支持 `Esc`/方向键导航）；
+   - `CostMetrics`：顶部实时看板，显示本次任务与会话累计的 Token（Prompt/Completion）、耗时毫秒数以及按汇率折算的花费（USD/RMB）；
+   - `StepTimeline`：基于 SSE 事件的实时步骤树面板，按 `parent_step_id` 还原子步骤并支持输出明细展开；
+   - `TaskResultCard` / `TaskStatusBadge` / `Toast`：统一结果外壳、状态语义与提示。
+3. **单一任务运行时管道**：`web/src/store.ts::TaskController` 按 `AppType` 维护独立任务会话，所有视图共享同一条 SSE 订阅（含断线降级轮询）、幂等事件归约与水合逻辑；切换 Tab 不中断后台任务，支持 `?tab=` 同步、最近任务历史回看与任务取消。完整设计规范见 [`frontend-design-architecture.md`](docs/explanation/frontend-design-architecture.md)。

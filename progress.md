@@ -95,3 +95,12 @@
 - 重写 `docs/README.md` 四象限索引（含阶段报告/评测/演示入口）；
 - 新增验收报告 `docs/project_report.md`（BOUNDARY 逐项核对、测试统计、评测结果、关键验证现场、未完成项）；
 - 更新 `task_plan.md` 完成情况汇总；全量 75 passed。
+
+## 2026-12-27 (前端设计架构与工作台重构)
+- 新增 Explanation `docs/explanation/frontend-design-architecture.md`（信息架构、设计令牌与状态语义、按 AppType 隔离的单一任务运行时、SSE 10 类事件幂等归约表、组件边界、后端契约映射、MVP 边界与验收清单）；
+- 同步 `ARCHITECTURE.md` §4/§5 与 `docs/README.md` 索引；
+- 前端按设计重构：`tailwind.config.js` 语义色令牌、`style.css` 组件层；
+  `store.ts` 引入 TaskController（按 AppType 分会话、SSE/轮询双模订阅、幂等 upsert、任务历史/取消、成本基线与累计口径）；
+  新增 `AppHeader.vue` / `TaskResultCard.vue` / `TaskStatusBadge.vue` / `Toast.vue`；
+  重写四个视图与 `EvidenceDrawer` / `StepTimeline` / `MarkdownView` / `DiffViewer` / `CostMetrics`，保留录屏脚本 DOM 锚点；
+- 验证：`npm run build`（vue-tsc + vite）通过；Playwright 真实浏览器四场景 + 任务历史 + 混合检索 + Esc/方向键抽屉 + 会话隔离，console error 0；后端 `pytest` 75 passed。
