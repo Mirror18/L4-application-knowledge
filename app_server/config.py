@@ -171,8 +171,62 @@ class Settings(BaseModel):
     web_fetch_max_chars: int = Field(default=20_000)
 
 
+def _nacos_mq_url() -> str:
+    """微服务模式从 Nacos common.yaml 读取 RabbitMQ URL（未配置 Nacos 时返回空串）。"""
+    import sys
+    from pathlib import Path as _Path
+
+    _root = str(_Path(__file__).resolve().parents[2])
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
+    from platform_bridge import nacos_config
+
+    return nacos_config.get("aicoding.rabbitmq.url", "")
+
+
+def _nacos_flat() -> dict:
+    """读取 Nacos l4.yaml 扁平配置（未配置 Nacos 返回空字典）。"""
+    if not os.environ.get("AICODING_NACOS_SERVER", "").strip():
+        return {}
+    import sys
+    from pathlib import Path as _Path
+
+    _root = str(_Path(__file__).resolve().parents[2])
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
+    from platform_bridge import nacos_config
+
+    return nacos_config.load("l4-app")
+
+
+def _mixed(name: str, nc: dict, nkey: str, default: str) -> str:
+    """env > Nacos > default。"""
+    value = _raw_env(name)
+    if value not in (None, ""):
+        return value
+    nval = nc.get(nkey)
+    if nval is not None and nval != "":
+        return str(nval)
+    return default
+
+
+def _mixed_float(name: str, nc: dict, nkey: str, default: float) -> float:
+    try:
+        return float(_mixed(name, nc, nkey, str(default)))
+    except ValueError:
+        return default
+
+
+def _mixed_int(name: str, nc: dict, nkey: str, default: int) -> int:
+    try:
+        return int(float(_mixed(name, nc, nkey, str(default))))
+    except ValueError:
+        return default
+
+
 def load_settings() -> Settings:
-    """从环境变量构造 Settings（每次调用重新读取）。"""
+    """从环境变量构造 Settings（每次调用重新读取；优先级 env > Nacos l4.yaml > 默认值）。"""
+    nc = _nacos_flat()
     return Settings(
         host=_env("HOST", "0.0.0.0"),
         port=_env_int("PORT", 8400),
@@ -186,19 +240,19 @@ def load_settings() -> Settings:
         ),
         db_schema=_env("AICODING_L4_DB_SCHEMA", "l4"),
         data_dir=Path(_env("AICODING_DATA_DIR", "./data")),
-        gateway_url=_env("AICODING_GATEWAY_URL", "http://127.0.0.1:8100/v1").rstrip("/"),
-        gateway_key=_env("AICODING_GATEWAY_KEY", ""),
-        agent_url=_env("AICODING_AGENT_URL", "http://127.0.0.1:8200").rstrip("/"),
-        workflow_url=_env("AICODING_WORKFLOW_URL", "http://127.0.0.1:8300").rstrip("/"),
-        l4_callback_url=_env("AICODING_L4_CALLBACK_URL", "http://127.0.0.1:8400").rstrip("/"),
-        default_model=_env("AICODING_DEFAULT_MODEL", "qwen3-0.6b"),
-        request_timeout_seconds=_env_float("AICODING_REQUEST_TIMEOUT", 120.0),
-        max_retries=_env_int("AICODING_MAX_RETRIES", 3),
+        gateway_url=_mixed("AICODING_GATEWAY_URL", nc, "aicoding.gateway-url", "http://127.0.0.1:8100/v1").rstrip("/"),
+        gateway_key=_mixed("AICODING_GATEWAY_KEY", nc, "aicoding.gateway-key", ""),
+        agent_url=_mixed("AICODING_AGENT_URL", nc, "aicoding.agent-url", "http://127.0.0.1:8200").rstrip("/"),
+        workflow_url=_mixed("AICODING_WORKFLOW_URL", nc, "aicoding.workflow-url", "http://127.0.0.1:8300").rstrip("/"),
+        l4_callback_url=_mixed("AICODING_L4_CALLBACK_URL", nc, "aicoding.callback-url", "http://127.0.0.1:8400").rstrip("/"),
+        default_model=_mixed("AICODING_DEFAULT_MODEL", nc, "aicoding.default-model", "qwen3-0.6b"),
+        request_timeout_seconds=_mixed_float("AICODING_REQUEST_TIMEOUT", nc, "aicoding.timeouts.request-timeout-seconds", 120.0),
+        max_retries=_mixed_int("AICODING_MAX_RETRIES", nc, "aicoding.timeouts.max-retries", 3),
         retry_backoff_seconds=_env_float("AICODING_RETRY_BACKOFF", 0.2),
         llm_mode=_env("AICODING_LLM_MODE", "l1"),  # type: ignore[arg-type]
         sandbox_mode=_env("AICODING_SANDBOX_MODE", "l2"),  # type: ignore[arg-type]
         search_provider=_env("AICODING_SEARCH_PROVIDER", "auto"),  # type: ignore[arg-type]
-        orchestrator_mode=_env("AICODING_ORCHESTRATOR_MODE", "l3"),  # type: ignore[arg-type]
+        orchestrator_mode=_mixed("AICODING_ORCHESTRATOR_MODE", nc, "aicoding.orchestrator-mode", "l3"),  # type: ignore[arg-type]
         workflow_direct_id=_env("AICODING_L4_WORKFLOW_DIRECT", "wf_l4_task"),
         workflow_approval_id=_env("AICODING_L4_WORKFLOW_APPROVAL", "wf_l4_task_approval"),
         sandbox_tool=_env("AICODING_SANDBOX_TOOL", "test_runner.run_tests"),
@@ -206,29 +260,29 @@ def load_settings() -> Settings:
         price_output_per_1m_usd=_env_float("AICODING_PRICE_OUTPUT_PER_1M_USD", 0.0),
         usd_to_rmb_rate=_env_float("AICODING_USD_TO_RMB_RATE", 7.2),
         trace_dir=Path(_env("AICODING_TRACE_DIR", "./traces")),
-        mq_url=(_raw_env("AICODING_RABBITMQ_URL") or _raw_env("AICODING_MQ_URL") or None),
-        chunk_size=_env_int("AICODING_CHUNK_SIZE", 800),
-        chunk_overlap=_env_int("AICODING_CHUNK_OVERLAP", 100),
-        embedding_dim=_env_int("AICODING_EMBEDDING_DIM", 256),
-        embedding_model=_env("AICODING_EMBEDDING_MODEL", ""),
-        embedding_provider=_env("AICODING_EMBEDDING_PROVIDER", "l1"),  # type: ignore[arg-type]
+        mq_url=(_raw_env("AICODING_RABBITMQ_URL") or _raw_env("AICODING_MQ_URL") or _nacos_mq_url() or None),
+        chunk_size=_mixed_int("AICODING_CHUNK_SIZE", nc, "aicoding.retrieval.chunk-size", 800),
+        chunk_overlap=_mixed_int("AICODING_CHUNK_OVERLAP", nc, "aicoding.retrieval.chunk-overlap", 100),
+        embedding_dim=_mixed_int("AICODING_EMBEDDING_DIM", nc, "aicoding.retrieval.embedding-dim", 256),
+        embedding_model=_mixed("AICODING_EMBEDDING_MODEL", nc, "aicoding.retrieval.embedding-model", ""),
+        embedding_provider=_mixed("AICODING_EMBEDDING_PROVIDER", nc, "aicoding.retrieval.embedding-provider", "l1"),  # type: ignore[arg-type]
         allow_hash_fallback=_env("AICODING_ALLOW_HASH_FALLBACK", "false").lower()
         in ("1", "true", "yes"),
-        embedding_batch_size=_env_int("AICODING_EMBEDDING_BATCH_SIZE", 32),
-        retrieval_top_k=_env_int("AICODING_RETRIEVAL_TOP_K", 6),
-        bm25_k1=_env_float("AICODING_BM25_K1", 1.5),
-        bm25_b=_env_float("AICODING_BM25_B", 0.75),
-        dense_weight=_env_float("AICODING_DENSE_WEIGHT", 0.5),
-        bm25_weight=_env_float("AICODING_BM25_WEIGHT", 0.5),
-        rerank_enabled=_env("AICODING_RERANK_ENABLED", "false").lower()
+        embedding_batch_size=_mixed_int("AICODING_EMBEDDING_BATCH_SIZE", nc, "aicoding.retrieval.embedding-batch-size", 32),
+        retrieval_top_k=_mixed_int("AICODING_RETRIEVAL_TOP_K", nc, "aicoding.retrieval.retrieval-top-k", 6),
+        bm25_k1=_mixed_float("AICODING_BM25_K1", nc, "aicoding.retrieval.bm25-k1", 1.5),
+        bm25_b=_mixed_float("AICODING_BM25_B", nc, "aicoding.retrieval.bm25-b", 0.75),
+        dense_weight=_mixed_float("AICODING_DENSE_WEIGHT", nc, "aicoding.retrieval.dense-weight", 0.5),
+        bm25_weight=_mixed_float("AICODING_BM25_WEIGHT", nc, "aicoding.retrieval.bm25-weight", 0.5),
+        rerank_enabled=_mixed("AICODING_RERANK_ENABLED", nc, "aicoding.rerank.enabled", "false").lower()
         in ("1", "true", "yes"),
-        rerank_model=_env("AICODING_RERANK_MODEL", ""),
-        rerank_recall_multiplier=_env_int("AICODING_RERANK_RECALL_MULTIPLIER", 3),
-        model_context_window=_env_int("AICODING_MODEL_CONTEXT_WINDOW", 0),
-        tokenizer_mode=_env("AICODING_TOKENIZER_MODE", "local"),  # type: ignore[arg-type]
-        verify_mode=_env("AICODING_VERIFY_MODE", "nli"),  # type: ignore[arg-type]
-        nli_threshold=_env_float("AICODING_NLI_THRESHOLD", 0.5),
-        web_fetch_timeout_seconds=_env_float("AICODING_WEB_FETCH_TIMEOUT", 15.0),
+        rerank_model=_mixed("AICODING_RERANK_MODEL", nc, "aicoding.rerank.model", ""),
+        rerank_recall_multiplier=_mixed_int("AICODING_RERANK_RECALL_MULTIPLIER", nc, "aicoding.rerank.recall-multiplier", 3),
+        model_context_window=_mixed_int("AICODING_MODEL_CONTEXT_WINDOW", nc, "aicoding.context.model-context-window", 0),
+        tokenizer_mode=_mixed("AICODING_TOKENIZER_MODE", nc, "aicoding.context.tokenizer-mode", "local"),  # type: ignore[arg-type]
+        verify_mode=_mixed("AICODING_VERIFY_MODE", nc, "aicoding.verify.mode", "nli"),  # type: ignore[arg-type]
+        nli_threshold=_mixed_float("AICODING_NLI_THRESHOLD", nc, "aicoding.verify.nli-threshold", 0.5),
+        web_fetch_timeout_seconds=_mixed_float("AICODING_WEB_FETCH_TIMEOUT", nc, "aicoding.timeouts.web-fetch-timeout-seconds", 15.0),
         web_fetch_max_bytes=_env_int("AICODING_WEB_FETCH_MAX_BYTES", 2_000_000),
         web_fetch_max_chars=_env_int("AICODING_WEB_FETCH_MAX_CHARS", 20_000),
     )

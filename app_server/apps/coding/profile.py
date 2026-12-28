@@ -264,18 +264,18 @@ class CodingProfile:
                 )
                 stored_patches.append(stored)
 
-        import os
-        if os.environ.get("AICODING_STORAGE_BACKEND", "local").lower() == "service" and stored_patches:
+        if stored_patches:
             try:
                 import sys
                 from pathlib import Path as _Path
                 _root = str(_Path(__file__).resolve().parents[4])
                 if _root not in sys.path: sys.path.insert(0, _root)
-                from platform_bridge.storage_client import store_json
-                store_json(f"default/{runtime.task_id}/coding/patches.json", {
-                    "task_id": runtime.task_id,
-                    "patches": [p.model_dump(mode="json") for p in stored_patches],
-                })
+                from platform_bridge.storage_client import enabled as storage_enabled, store_json
+                if storage_enabled():
+                    store_json(f"{getattr(runtime, 'tenant_id', 'default') or 'default'}/{runtime.task_id}/coding/patches.json", {
+                        "task_id": runtime.task_id,
+                        "patches": [p.model_dump(mode="json") for p in stored_patches],
+                    }, tenant=getattr(runtime, 'tenant_id', 'default') or 'default')
             except Exception as exc:  # noqa: BLE001
                 import logging
                 logging.getLogger(__name__).warning(

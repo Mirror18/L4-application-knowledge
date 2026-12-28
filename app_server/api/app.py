@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 
 import sys
@@ -34,6 +36,8 @@ from app_server.core.orchestrator import EventStream, TaskManager
 from app_server.core.spaces import SpaceEngine
 from app_server.core.store import create_database
 from app_server.trace import Tracer
+
+logger = logging.getLogger(__name__)
 
 
 def _new_trace_id() -> str:
@@ -127,6 +131,7 @@ def create_app(
         runtime = state or await _build_state(
             resolved_settings, orchestrator=orchestrator, coding_sandbox=coding_sandbox
         )
+        mq_start_task = None
         if getattr(runtime, "messaging", None) is not None:
             async def _on_remote_event(payload: dict[str, Any]) -> None:
                 if payload.get("origin") == runtime.messaging.instance_id:
@@ -138,11 +143,29 @@ def create_app(
                     ts=payload.get("ts"),
                 )
 
-            await runtime.messaging.start(_on_remote_event)
+            async def _start_messaging_resilient() -> None:
+                while True:
+                    try:
+                        await runtime.messaging.start(_on_remote_event)
+                        return
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning(
+                            "event=degrade component=rabbitmq reason=connect_failed action=retry_in_5s error=%s",
+                            exc,
+                        )
+                        await asyncio.sleep(5)
+
+            mq_start_task = asyncio.create_task(_start_messaging_resilient())
         app.state.runtime = runtime
         try:
             yield
         finally:
+            if mq_start_task is not None:
+                mq_start_task.cancel()
+                try:
+                    await mq_start_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
             if getattr(runtime, "messaging", None) is not None:
                 await runtime.messaging.stop()
             if state is None:

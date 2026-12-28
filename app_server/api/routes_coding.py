@@ -99,25 +99,30 @@ async def list_patches(task_id: str, request: Request) -> Any:
         return not_found(str(exc), code="task_not_found")
     async with state.database.session() as session:
         patches = await Repositories(session).tasks.list_patches(task_id)
-    import os
-    if os.environ.get("AICODING_STORAGE_BACKEND", "local").lower() == "service":
-        try:
-            import sys
-            from pathlib import Path as _Path
-            _root = str(_Path(__file__).resolve().parents[3])
-            if _root not in sys.path: sys.path.insert(0, _root)
-            from platform_bridge.storage_client import store_json
-            store_json(f"{getattr(task, 'tenant_id', 'default') or 'default'}/{task_id}/coding/patches.json",
-                       {"task_id": task_id, "patches": [p.model_dump(mode="json") for p in patches]})
-        except Exception as exc:  # noqa: BLE001
-            import logging
-            logging.getLogger(__name__).warning(
-                "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
-                task.trace_id, exc)
-    return {
+    patches_key = None
+    try:
+        import sys
+        from pathlib import Path as _Path
+        _root = str(_Path(__file__).resolve().parents[3])
+        if _root not in sys.path: sys.path.insert(0, _root)
+        from platform_bridge.storage_client import enabled as storage_enabled, store_json
+        if storage_enabled():
+            patches_key = store_json(f"{getattr(task, 'tenant_id', 'default') or 'default'}/{task_id}/coding/patches.json",
+                       {"task_id": task_id, "patches": [p.model_dump(mode="json") for p in patches]},
+                       tenant=getattr(task, 'tenant_id', 'default') or 'default',
+                       trace_id=getattr(task, 'trace_id', None))
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning(
+            "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
+            task.trace_id, exc)
+    out = {
         "task_id": task_id,
         "patches": [p.model_dump(mode="json") for p in patches],
     }
+    if patches_key:
+        out["patches_object_key"] = patches_key
+    return out
 
 
 @router.post("/{task_id}/review")

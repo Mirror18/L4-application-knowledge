@@ -69,23 +69,25 @@ async def export_report(task_id: str, request: Request) -> Any:
         return not_found(str(exc), code="task_not_found")
     if task.app_type != "research":
         return bad_request("该任务不是 research 类型", code="invalid_app_type")
-    import os
-    if os.environ.get("AICODING_STORAGE_BACKEND", "local").lower() == "service":
-        try:
-            import sys
-            from pathlib import Path as _Path
-            _root = str(_Path(__file__).resolve().parents[3])
-            if _root not in sys.path: sys.path.insert(0, _root)
-            from platform_bridge.storage_client import store_bytes
-            store_bytes(f"{getattr(task, 'tenant_id', 'default') or 'default'}/{task_id}/research/report.md",
-                        (task.output_result or "").encode("utf-8"), "text/markdown")
-        except Exception as exc:  # noqa: BLE001
-            import logging
-            logging.getLogger(__name__).warning(
-                "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
-                task.trace_id, exc)
+    object_key = None
+    try:
+        import sys
+        from pathlib import Path as _Path
+        _root = str(_Path(__file__).resolve().parents[3])
+        if _root not in sys.path: sys.path.insert(0, _root)
+        from platform_bridge.storage_client import enabled as storage_enabled, store_bytes
+        if storage_enabled():
+            object_key = store_bytes(f"{getattr(task, 'tenant_id', 'default') or 'default'}/{task_id}/research/report.md",
+                        (task.output_result or "").encode("utf-8"), "text/markdown",
+                        tenant=getattr(task, 'tenant_id', 'default') or 'default',
+                        trace_id=getattr(task, 'trace_id', None))
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning(
+            "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
+            task.trace_id, exc)
     return PlainTextResponse(
         task.output_result or "",
         media_type="text/markdown; charset=utf-8",
-        headers={"X-Trace-Id": task.trace_id},
+        headers={"X-Trace-Id": task.trace_id, **({"X-Storage-Key": object_key} if object_key else {})},
     )

@@ -120,16 +120,22 @@ class Tracer:
         target = self.trace_file
         import os
         import sys
-        if os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db":
+        use_db = False
+        try:
+            root = str(Path(__file__).resolve().parents[2])
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from platform_bridge.trace_client import backend
+            use_db = backend() == "db"
+        except Exception:  # noqa: BLE001
+            use_db = os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db"
+        if use_db:
             try:
-                root = str(Path(__file__).resolve().parents[2])
-                if root not in sys.path:
-                    sys.path.insert(0, root)
                 from platform_bridge.trace_client import write_event
-                write_event(event)
+                write_event(event, trace_dir=self.trace_dir)
                 return event
             except Exception as exc:  # noqa: BLE001
-                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=none trace_id=%s error=%s",
+                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=jsonl trace_id=%s error=%s",
                                trace_id, exc)
                 return event
         target.parent.mkdir(parents=True, exist_ok=True)

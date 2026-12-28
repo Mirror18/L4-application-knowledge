@@ -385,10 +385,12 @@ class SpaceEngine:
         target_artifact_ids = opts.artifact_ids or artifact_ids
         query_vec = (await self.embedding_provider.embed([query], trace_id=trace_id))[0]
         query_tokens = tokenize(query)
+        # 向量候选集上限：避免全表 ORDER BY distance 拉回全部切片（top_k × 重排倍数 × 余量）
+        candidate_limit = max(top_k * max(1, self.settings.rerank_recall_multiplier) * 20, 200)
         async with self.database.session() as session:
             repos = Repositories(session)
             matched = await repos.artifacts.search_chunks(
-                space_ids, query_vec, artifact_ids=target_artifact_ids
+                space_ids, query_vec, artifact_ids=target_artifact_ids, limit=candidate_limit
             )
         if not matched:
             return []

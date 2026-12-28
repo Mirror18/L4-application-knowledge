@@ -484,8 +484,9 @@ class ArtifactRepository:
         query_embedding: list[float],
         *,
         artifact_ids: list[str] | None = None,
+        limit: int | None = None,
     ) -> list[tuple[ChunkRow, ArtifactRow, float]]:
-        """在指定空间内用 pgvector 计算向量相似度（1 - cosine distance）。"""
+        """在指定空间内用 pgvector 计算向量相似度（1 - cosine distance），并限制候选集大小。"""
         if not space_ids:
             return []
         distance = ChunkRow.embedding.cosine_distance(list(query_embedding)).label("distance")
@@ -497,6 +498,8 @@ class ArtifactRepository:
         if artifact_ids:
             stmt = stmt.where(ChunkRow.artifact_id.in_(artifact_ids))
         stmt = stmt.order_by(distance)
+        if limit is not None and limit > 0:
+            stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
         return [
             (chunk, artifact, 1.0 - float(dist))
