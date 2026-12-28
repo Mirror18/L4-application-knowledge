@@ -94,7 +94,7 @@ async def list_patches(task_id: str, request: Request) -> Any:
     """列出任务产生的全部代码补丁（含 unified diff 与沙箱结果）。"""
     state = get_state(request)
     try:
-        await state.task_manager.get_task(task_id)
+        task = await state.task_manager.get_task(task_id)
     except TaskNotFoundError as exc:
         return not_found(str(exc), code="task_not_found")
     async with state.database.session() as session:

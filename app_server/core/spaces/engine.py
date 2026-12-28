@@ -430,7 +430,7 @@ class SpaceEngine:
         if use_rerank and len(ranked) > 1:
             reranked = await self._rerank(
                 query,
-                [rows[i[3]][0].content for i in ranked],
+                [item[3][0].content for item in ranked], 
                 top_n=top_k,
                 model=opts.rerank_model or self.settings.rerank_model,
                 trace_id=trace_id,
