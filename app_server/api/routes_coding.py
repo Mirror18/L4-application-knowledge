@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import os as _os, sys as _sys
+from pathlib import Path as _Path
+_root = str(_Path(__file__).resolve().parents[3])
+if _root not in _sys.path: _sys.path.insert(0, _root)
+from platform_bridge.audit_client import from_request as _audit_from_request
+
 import asyncio
 from pathlib import Path
 from typing import Any
@@ -79,6 +85,7 @@ async def create_coding_task(payload: CodingRequest, request: Request) -> Any:
         asyncio.create_task(state.task_manager.run_task(task.id))
         return {"id": task.id, "task_id": task.id, "status": task.status, "trace_id": task.trace_id}
     final = await state.task_manager.submit_and_run(task_create, trace_id=trace_id)
+    _audit_from_request(request, "l4.coding.task.create", resource=final.task_id)
     return final.model_dump(mode="json")
 
 
@@ -92,6 +99,21 @@ async def list_patches(task_id: str, request: Request) -> Any:
         return not_found(str(exc), code="task_not_found")
     async with state.database.session() as session:
         patches = await Repositories(session).tasks.list_patches(task_id)
+    import os
+    if os.environ.get("AICODING_STORAGE_BACKEND", "local").lower() == "service":
+        try:
+            import sys
+            from pathlib import Path as _Path
+            _root = str(_Path(__file__).resolve().parents[3])
+            if _root not in sys.path: sys.path.insert(0, _root)
+            from platform_bridge.storage_client import store_json
+            store_json(f"{getattr(task, 'tenant_id', 'default') or 'default'}/{task_id}/coding/patches.json",
+                       {"task_id": task_id, "patches": [p.model_dump(mode="json") for p in patches]})
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning(
+                "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
+                task.trace_id, exc)
     return {
         "task_id": task_id,
         "patches": [p.model_dump(mode="json") for p in patches],
@@ -108,6 +130,7 @@ async def review_task(task_id: str, payload: DiffReviewAction, request: Request)
         return not_found(str(exc), code="task_not_found")
     if task.app_type != "coding":
         return bad_request("该任务不是 coding 类型", code="invalid_app_type")
+    _audit_from_request(request, "l4.coding.review", resource=task_id, detail={"decision": payload.action})
     try:
         updated = await state.task_manager.resolve_approval(
             task_id, decision=payload.action, comment=payload.comment

@@ -16,6 +16,9 @@ from typing import Any
 
 from app_server.config import settings
 
+import logging
+logger = logging.getLogger(__name__)
+
 ALLOWED_KINDS = {
     "llm",
     "tool",
@@ -115,6 +118,20 @@ class Tracer:
             "attrs": attrs or {},
         }
         target = self.trace_file
+        import os
+        import sys
+        if os.environ.get("AICODING_TRACE_BACKEND", "file").lower() == "db":
+            try:
+                root = str(Path(__file__).resolve().parents[2])
+                if root not in sys.path:
+                    sys.path.insert(0, root)
+                from platform_bridge.trace_client import write_event
+                write_event(event)
+                return event
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("event=degrade component=trace_db reason=insert_failed fallback=none trace_id=%s error=%s",
+                               trace_id, exc)
+                return event
         target.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(event, ensure_ascii=False)
         with self._lock:

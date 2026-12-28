@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+
+import sys
+from pathlib import Path
+
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -144,6 +149,10 @@ def create_app(
                 await runtime.clients.aclose()
                 await runtime.database.close()
 
+    _root = str(Path(__file__).resolve().parents[3])
+    if _root not in sys.path: sys.path.insert(0, _root)
+    from platform_bridge.log_config import install_fastapi_trace_middleware
+
     app = FastAPI(
         title="AICoding L4 Application & Knowledge Layer",
         description="Unified Platform for Deep Research, Coding Agent, and Multi-Space RAG",
@@ -151,13 +160,17 @@ def create_app(
         lifespan=lifespan,
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    install_fastapi_trace_middleware(app, layer="L4", service="l4-app")
+
+    # 微服务模式（AICODING_CORS_STANDALONE=false）下 CORS 收口到 api-gateway，避免双头
+    if os.environ.get("AICODING_CORS_STANDALONE", "true").lower() != "false":
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next):

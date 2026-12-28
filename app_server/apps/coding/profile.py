@@ -264,6 +264,24 @@ class CodingProfile:
                 )
                 stored_patches.append(stored)
 
+        import os
+        if os.environ.get("AICODING_STORAGE_BACKEND", "local").lower() == "service" and stored_patches:
+            try:
+                import sys
+                from pathlib import Path as _Path
+                _root = str(_Path(__file__).resolve().parents[4])
+                if _root not in sys.path: sys.path.insert(0, _root)
+                from platform_bridge.storage_client import store_json
+                store_json(f"default/{runtime.task_id}/coding/patches.json", {
+                    "task_id": runtime.task_id,
+                    "patches": [p.model_dump(mode="json") for p in stored_patches],
+                })
+            except Exception as exc:  # noqa: BLE001
+                import logging
+                logging.getLogger(__name__).warning(
+                    "event=degrade component=storage reason=upload_failed fallback=local trace_id=%s error=%s",
+                    runtime.task_id, exc)
+
         # 步骤 4：人工审批（挂起）
         review_status = "none"
         pending_approval = require_approval and bool(stored_patches)
