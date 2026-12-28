@@ -17,7 +17,6 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from pgvector.sqlalchemy import Vector
 
@@ -43,7 +42,15 @@ class SpaceRow(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     tenant_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), default="qwen3-0.6b-embedding", nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(Integer, default=1024, nullable=False)
+    rerank_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    rerank_model: Mapped[str] = mapped_column(String(128), default="qwen3-0.6b-rerank", nullable=False)
+    retrieval_top_k: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    chunk_size: Mapped[int] = mapped_column(Integer, default=800, nullable=False)
+    chunk_overlap: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    dense_weight: Mapped[float] = mapped_column(Numeric(3, 2), default=0.50, nullable=False)
+    bm25_weight: Mapped[float] = mapped_column(Numeric(3, 2), default=0.50, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -64,7 +71,10 @@ class ArtifactRow(Base):
     raw_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(32), default="indexed")
-    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+    mime_type: Mapped[str] = mapped_column(String(64), default="text/plain", nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    author: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    char_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -87,7 +97,10 @@ class ChunkRow(Base):
     line_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     line_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding: Mapped[list[float]] = mapped_column(Vector(), nullable=False)
-    extra: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+    section_title: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    chunk_strategy: Mapped[str] = mapped_column(String(32), default="fixed_size", nullable=False)
+    prev_chunk_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    next_chunk_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -130,7 +143,12 @@ class TaskRow(Base):
     app_type: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    input_params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    query: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    target_space_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("spaces.id", ondelete="SET NULL"), nullable=True
+    )
+    task_mode: Mapped[str] = mapped_column(String(32), default="research", nullable=False)
+    max_depth: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     output_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
@@ -141,7 +159,9 @@ class TaskRow(Base):
     span_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     l3_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    degraded: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    is_degraded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    degraded_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    degraded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -161,13 +181,31 @@ class TaskStepRow(Base):
     step_name: Mapped[str] = mapped_column(String(128), nullable=False)
     step_type: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="running")
-    input_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    output_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    action_target: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    action_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     tokens_used: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskStepArgumentRow(Base):
+    """步骤键值参数表。"""
+
+    __tablename__ = "task_step_arguments"
+    __table_args__ = (
+        UniqueConstraint("step_id", "arg_name", name="uq_step_arg"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    step_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("task_steps.id", ondelete="CASCADE"), nullable=False
+    )
+    arg_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    arg_type: Mapped[str] = mapped_column(String(32), default="string", nullable=False)
+    arg_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class CitationRow(Base):
@@ -189,7 +227,9 @@ class CitationRow(Base):
     claim_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=True)
     claim_supported: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    entailment: Mapped[dict[str, Any] | None] = mapped_column("entailment", JSONB, nullable=True)
+    entailment_score: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
+    verifier_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    entailment_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -223,7 +263,20 @@ class ChatThreadRow(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    selected_space_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChatThreadSpaceRow(Base):
+    """会话与知识空间多对多关联表。"""
+
+    __tablename__ = "chat_thread_spaces"
+
+    thread_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("chat_threads.id", ondelete="CASCADE"), primary_key=True
+    )
+    space_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("spaces.id", ondelete="CASCADE"), primary_key=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -252,8 +305,10 @@ ALL_TABLES = [
     EvidenceRow,
     TaskRow,
     TaskStepRow,
+    TaskStepArgumentRow,
     CitationRow,
     DiffPatchRow,
     ChatThreadRow,
+    ChatThreadSpaceRow,
     ChatMessageRow,
 ]
