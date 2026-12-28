@@ -23,10 +23,14 @@ _REQUIRED_TABLES = (
     "chunks",
     "evidences",
     "tasks",
+    "task_params",
+    "task_degradations",
     "task_steps",
+    "task_step_arguments",
     "task_citations",
     "diff_patches",
     "chat_threads",
+    "chat_thread_spaces",
     "chat_messages",
 )
 

@@ -176,7 +176,15 @@ class SpaceEngine:
                 artifact.raw_content = content
                 artifact.title = title or artifact.title
                 artifact.file_size_bytes = len(content.encode("utf-8"))
-                artifact.extra = {**(metadata or {}), "kind": kind}
+                artifact.kind = kind
+                artifact.char_count = len(content)
+                meta = metadata or {}
+                if meta.get("mime_type"):
+                    artifact.mime_type = str(meta["mime_type"])
+                if meta.get("source_url"):
+                    artifact.source_url = str(meta["source_url"])
+                if meta.get("author"):
+                    artifact.author = str(meta["author"])
             else:
                 artifact = await repos.artifacts.create_artifact(
                     space_id=space_id,
@@ -319,7 +327,7 @@ class SpaceEngine:
                 )
                 for draft, vector in zip(drafts, vectors):
                     chunk_meta = {
-                        **dict(artifact.extra or {}),
+                        "kind": artifact.kind,
                         "content_hash": artifact.content_hash,
                         "reindexed": True,
                     }
@@ -388,10 +396,10 @@ class SpaceEngine:
             matched = [
                 (chunk, artifact, score)
                 for chunk, artifact, score in matched
-                if (not opts.space_type or chunk.extra.get("kind") == opts.space_type)
+                if (not opts.space_type or chunk.kind == opts.space_type)
                 and (
                     not opts.tenant_id
-                    or chunk.extra.get("tenant_id") in (None, opts.tenant_id)
+                    or artifact.space_id is not None
                 )
             ]
         rows: list[tuple[ChunkRow, ArtifactRow]] = [
@@ -447,7 +455,7 @@ class SpaceEngine:
                     dense_score=round(dense, 6),
                     bm25_score=round(bm25, 6),
                     score=round(fused_score, 6),
-                    metadata=dict(chunk.extra or {}),
+                    metadata={"kind": chunk.kind},
                 )
             )
         return results

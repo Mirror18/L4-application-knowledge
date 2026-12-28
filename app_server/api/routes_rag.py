@@ -41,7 +41,10 @@ async def rag_query(payload: RagQueryRequest, request: Request) -> Any:
         if thread is None:
             return not_found(f"会话不存在: {payload.thread_id}", code="thread_not_found")
         if not space_ids:
-            space_ids = list(thread.selected_space_ids or [])
+            async with state.database.session() as session:
+                from app_server.core.store import Repositories
+
+                space_ids = await Repositories(session).tasks.thread_space_ids(payload.thread_id)
     input_params: dict[str, Any] = {
         "query": payload.query,
         "space_ids": space_ids,
@@ -98,13 +101,14 @@ async def create_thread(payload: ThreadCreate, request: Request) -> Any:
     async with state.database.session() as session:
         from app_server.core.store import Repositories
 
-        row = await Repositories(session).tasks.create_thread(
+        repos = Repositories(session)
+        row = await repos.tasks.create_thread(
             title=payload.title, selected_space_ids=payload.selected_space_ids
         )
         return {
             "id": row.id,
             "title": row.title,
-            "selected_space_ids": row.selected_space_ids,
+            "selected_space_ids": await repos.tasks.thread_space_ids(row.id),
             "created_at": row.created_at.isoformat(),
         }
 
@@ -116,18 +120,18 @@ async def list_threads(request: Request) -> Any:
     async with state.database.session() as session:
         from app_server.core.store import Repositories
 
-        rows = await Repositories(session).tasks.list_threads()
-    return {
-        "threads": [
+        repos = Repositories(session)
+        rows = await repos.tasks.list_threads()
+        threads = [
             {
                 "id": row.id,
                 "title": row.title,
-                "selected_space_ids": row.selected_space_ids,
+                "selected_space_ids": await repos.tasks.thread_space_ids(row.id),
                 "created_at": row.created_at.isoformat(),
             }
             for row in rows
         ]
-    }
+    return {"threads": threads}
 
 
 @router.get("/threads/{thread_id}/messages")

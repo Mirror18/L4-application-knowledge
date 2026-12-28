@@ -21,11 +21,17 @@ os.environ.pop("AICODING_MQ_URL", None)
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
 _TABLES = (
+    "chat_feedbacks",
+    "space_stats_daily",
     "chat_messages",
+    "chat_thread_spaces",
     "chat_threads",
     "diff_patches",
     "task_citations",
+    "task_step_arguments",
     "task_steps",
+    "task_degradations",
+    "task_params",
     "tasks",
     "evidences",
     "chunks",

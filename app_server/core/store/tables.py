@@ -51,6 +51,7 @@ class SpaceRow(Base):
     chunk_overlap: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
     dense_weight: Mapped[float] = mapped_column(Numeric(3, 2), default=0.50, nullable=False)
     bm25_weight: Mapped[float] = mapped_column(Numeric(3, 2), default=0.50, nullable=False)
+    keywords: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -75,7 +76,14 @@ class ArtifactRow(Base):
     source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     author: Mapped[str | None] = mapped_column(String(128), nullable=True)
     char_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), default="document", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+    @property
+    def extra(self) -> dict[str, Any]:
+        """边界兼容视图：kind 已平铺为列，此处只读聚合。"""
+        return {"kind": self.kind}
 
 
 class ChunkRow(Base):
@@ -101,7 +109,14 @@ class ChunkRow(Base):
     chunk_strategy: Mapped[str] = mapped_column(String(32), default="fixed_size", nullable=False)
     prev_chunk_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     next_chunk_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), default="document", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+    @property
+    def extra(self) -> dict[str, Any]:
+        """边界兼容视图：kind 已平铺为列，此处只读聚合。"""
+        return {"kind": self.kind}
 
 
 class EvidenceRow(Base):
@@ -195,16 +210,50 @@ class TaskStepArgumentRow(Base):
 
     __tablename__ = "task_step_arguments"
     __table_args__ = (
-        UniqueConstraint("step_id", "arg_name", name="uq_step_arg"),
+        UniqueConstraint("step_id", "direction", "arg_name", name="uq_step_arg"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     step_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("task_steps.id", ondelete="CASCADE"), nullable=False
     )
+    direction: Mapped[str] = mapped_column(String(8), default="input", nullable=False)
     arg_name: Mapped[str] = mapped_column(String(128), nullable=False)
     arg_type: Mapped[str] = mapped_column(String(32), default="string", nullable=False)
     arg_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TaskParamRow(Base):
+    """任务扩展参数键值表（原 input_params 非核心键）。"""
+
+    __tablename__ = "task_params"
+
+    task_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    param_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    param_type: Mapped[str] = mapped_column(String(16), default="string", nullable=False)
+    param_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TaskDegradationRow(Base):
+    """任务降级明细表（原 degraded 数组）。"""
+
+    __tablename__ = "task_degradations"
+    __table_args__ = (
+        UniqueConstraint("task_id", "seq", name="uq_task_degradation"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    component: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    fallback: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -230,6 +279,7 @@ class CitationRow(Base):
     entailment_score: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
     verifier_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     entailment_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    entailment_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -306,6 +356,8 @@ ALL_TABLES = [
     TaskRow,
     TaskStepRow,
     TaskStepArgumentRow,
+    TaskParamRow,
+    TaskDegradationRow,
     CitationRow,
     DiffPatchRow,
     ChatThreadRow,
