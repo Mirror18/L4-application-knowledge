@@ -224,21 +224,28 @@ def _mixed_int(name: str, nc: dict, nkey: str, default: int) -> int:
         return default
 
 
+def _database_url(nc: dict) -> str:
+    """Python L4 DB 连接：显式 env > Nacos common database.async-url/url > 默认值。"""
+    env_db = _raw_env("AICODING_L4_DATABASE_URL") or _raw_env("AICODING_DATABASE_URL") or _raw_env("DATABASE_URL")
+    if env_db:
+        return env_db
+    nacos_db = str(nc.get("aicoding.database.async-url") or nc.get("aicoding.database.url") or "").strip()
+    if nacos_db:
+        if nacos_db.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + nacos_db[len("postgresql://"):]
+        return nacos_db
+    return "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"
+
+
 def load_settings() -> Settings:
-    """从环境变量构造 Settings（每次调用重新读取；优先级 env > Nacos l4.yaml > 默认值）。"""
+    """从环境变量构造 Settings（每次调用重新读取；优先级 env > Nacos l4.yaml/common > 默认值）。"""
     nc = _nacos_flat()
     return Settings(
         host=_env("HOST", "0.0.0.0"),
         port=_env_int("PORT", 8400),
         web_port=_env_int("WEB_PORT", 8080),
-        database_url=_env(
-            "AICODING_L4_DATABASE_URL",
-            _env(
-                "AICODING_DATABASE_URL",
-                _env("DATABASE_URL", "postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding"),
-            ),
-        ),
-        db_schema=_env("AICODING_L4_DB_SCHEMA", "l4"),
+        database_url=_database_url(nc),
+        db_schema=_mixed("AICODING_L4_DB_SCHEMA", nc, "aicoding.server.db-schema", "l4"),
         data_dir=Path(_env("AICODING_DATA_DIR", "./data")),
         gateway_url=_mixed("AICODING_GATEWAY_URL", nc, "aicoding.gateway-url", "http://127.0.0.1:8100/v1").rstrip("/"),
         gateway_key=_mixed("AICODING_GATEWAY_KEY", nc, "aicoding.gateway-key", ""),
