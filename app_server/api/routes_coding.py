@@ -85,7 +85,7 @@ async def create_coding_task(payload: CodingRequest, request: Request) -> Any:
         asyncio.create_task(state.task_manager.run_task(task.id))
         return {"id": task.id, "task_id": task.id, "status": task.status, "trace_id": task.trace_id}
     final = await state.task_manager.submit_and_run(task_create, trace_id=trace_id)
-    _audit_from_request(request, "l4.coding.task.create", resource=final.task_id)
+    _audit_from_request(request, "l4.coding.task.create", resource=final.id)
     return final.model_dump(mode="json")
 
 

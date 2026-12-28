@@ -2,11 +2,11 @@
 
 > 基于 Kernel-Profile 统一架构，以知识空间、证据溯源与任务编排为底座，同时提供 **Deep Research Agent**、**Coding Agent** 与 **多知识空间 RAG 助手**。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11+-green.svg)](pyproject.toml)
-[![Vue: 3.4+](https://img.shields.io/badge/Vue-3.4+-brightgreen.svg)](web/)
 [![API: :8400](https://img.shields.io/badge/API-Port_8400-orange.svg)](app_server/)
-[![Web: :8080](https://img.shields.io/badge/Web-Port_8080-purple.svg)](web/)
+[![Admin: root](https://img.shields.io/badge/Admin-root_admin-purple.svg)](../admin/)
+
+> 前端已收敛到仓库根 [`admin/`](../admin/)，统一经 `api-gateway` 访问；L4 独立运行契约见 [`docs/integration.md`](../docs/integration.md)。
 
 ---
 
@@ -26,7 +26,7 @@
 
 ```
   ┌────────────────────────────────────────────────────────┐
-  │         统一工作台 Web UI (Vue 3 / Vite :8080)          │
+  │         统一工作台 Web UI（根目录 admin/，经 api-gateway） │
   │  [Deep Research]    [Coding Assistant]    [Multi-RAG]  │
   │  - 统一证据抽屉 (Citation Drawer) - 实时成本看板 (:8100) │
   └───────────────────────────┬────────────────────────────┘

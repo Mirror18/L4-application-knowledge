@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+
+def _unwrap_payload(data):
+    """兼容统一包络与旧版原生响应（独立进程/部署场景无需额外 PYTHONPATH）。"""
+    if isinstance(data, dict) and {"code", "message", "data", "trace_id"}.issubset(data.keys()):
+        return data["data"]
+    return data
+
 from typing import Any
 
 from app_server.clients.base import BaseHTTPClient
@@ -44,7 +51,7 @@ class L3WorkflowClient(BaseHTTPClient):
         response = await self.request(
             "POST", "/v1/workflows", json=payload, trace_id=trace_id
         )
-        return response.json()
+        return _unwrap_payload(response.json())
 
     async def start_run(
         self,
@@ -66,11 +73,11 @@ class L3WorkflowClient(BaseHTTPClient):
             parent_span_id=parent_span_id,
             timeout=timeout,
         )
-        return response.json()
+        return _unwrap_payload(response.json())
 
     async def get_run(self, run_id: str, *, trace_id: str | None = None) -> dict[str, Any]:
         response = await self.request("GET", f"/v1/runs/{run_id}", trace_id=trace_id)
-        return response.json()
+        return _unwrap_payload(response.json())
 
     async def submit_approval(
         self,
@@ -97,7 +104,7 @@ class L3WorkflowClient(BaseHTTPClient):
             parent_span_id=parent_span_id,
             timeout=timeout,
         )
-        return response.json()
+        return _unwrap_payload(response.json())
 
     async def cancel_run(
         self,
@@ -112,8 +119,8 @@ class L3WorkflowClient(BaseHTTPClient):
             trace_id=trace_id,
             parent_span_id=parent_span_id,
         )
-        return response.json()
+        return _unwrap_payload(response.json())
 
     async def health(self, *, trace_id: str | None = None) -> dict[str, Any]:
         response = await self.request("GET", "/healthz", trace_id=trace_id)
-        return response.json()
+        return _unwrap_payload(response.json())

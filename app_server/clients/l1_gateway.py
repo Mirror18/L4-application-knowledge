@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+
+def _unwrap_payload(data):
+    """兼容统一包络与旧版原生响应（独立进程/部署场景无需额外 PYTHONPATH）。"""
+    if isinstance(data, dict) and {"code", "message", "data", "trace_id"}.issubset(data.keys()):
+        return data["data"]
+    return data
+
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -106,7 +113,7 @@ class L1GatewayClient(BaseHTTPClient):
             parent_span_id=parent_span_id,
         )
         latency_ms = self.elapsed_ms(started)
-        data = response.json()
+        data = _unwrap_payload(response.json())
         choices = data.get("choices") or []
         content = ""
         if choices:
@@ -140,7 +147,7 @@ class L1GatewayClient(BaseHTTPClient):
             headers=self._auth_headers(trace_id),
             trace_id=trace_id,
         )
-        data = response.json()
+        data = _unwrap_payload(response.json())
         return [str(item.get("id")) for item in data.get("data") or [] if item.get("id")]
 
     async def embed(
@@ -161,7 +168,7 @@ class L1GatewayClient(BaseHTTPClient):
             trace_id=trace_id,
             parent_span_id=parent_span_id,
         )
-        data = response.json()
+        data = _unwrap_payload(response.json())
         items = sorted(data.get("data") or [], key=lambda item: int(item.get("index", 0)))
         return [list(item.get("embedding") or []) for item in items]
 
@@ -187,7 +194,7 @@ class L1GatewayClient(BaseHTTPClient):
             trace_id=trace_id,
             parent_span_id=parent_span_id,
         )
-        data = response.json()
+        data = _unwrap_payload(response.json())
         return list(data.get("results") or [])
 
     async def count_tokens(
@@ -205,7 +212,7 @@ class L1GatewayClient(BaseHTTPClient):
             headers=self._auth_headers(trace_id),
             trace_id=trace_id,
         )
-        data = response.json()
+        data = _unwrap_payload(response.json())
         return int(data.get("input_tokens") or 0), bool(data.get("estimated", False))
 
     async def model_catalog(self, *, trace_id: str | None = None) -> list[dict[str, Any]]:
@@ -216,5 +223,5 @@ class L1GatewayClient(BaseHTTPClient):
             headers=self._auth_headers(trace_id),
             trace_id=trace_id,
         )
-        data = response.json()
+        data = _unwrap_payload(response.json())
         return list(data.get("data") or [])

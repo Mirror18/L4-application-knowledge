@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+os.environ.setdefault("AICODING_SSRF_ALLOWED_HOSTS", "tool.test,example.com")
 from pathlib import Path
 
 import asyncpg

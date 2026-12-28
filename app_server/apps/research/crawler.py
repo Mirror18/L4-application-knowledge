@@ -28,6 +28,45 @@ _BLOCK_TAGS = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr",
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "head", "nav", "footer", "form"}
 
 
+
+
+def _validate_public_url(url: str) -> None:
+    """SSRF 防护：拒绝私网/环回/保留地址与非 http(s) 协议。"""
+    import ipaddress, socket
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"仅允许 http/https 协议: {parsed.scheme}")
+    import os
+    host = (parsed.hostname or "").lower()
+    allowed = {h.strip().lower() for h in os.environ.get("AICODING_SSRF_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    if host in allowed:
+        return
+    if not host or host == "localhost" or host.endswith(".localhost") or host.endswith(".local") or parsed.username or parsed.password:
+        raise ValueError(f"禁止访问本地主机: {host}")
+    blocked = (
+        ipaddress.ip_network("10.0.0.0/8"), ipaddress.ip_network("127.0.0.0/8"),
+        ipaddress.ip_network("169.254.0.0/16"), ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"), ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("::1/128"), ipaddress.ip_network("fc00::/7"), ipaddress.ip_network("fe80::/10"),
+    )
+    def check(ip_str: str) -> None:
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or any(ip in n for n in blocked):
+            raise ValueError(f"SSRF 防护拒绝访问私网/保留地址: {host} -> {ip}")
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        check(host.strip("[]"))
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except OSError as exc:
+        raise ValueError(f"DNS 解析失败: {host}") from exc
+    for info in infos:
+        check(info[4][0])
+
+
 class _TextExtractor(HTMLParser):
     """标准库 HTML 正文提取：丢弃脚本/样式/导航，块级标签换行。"""
 
@@ -175,6 +214,7 @@ class WebSearcher:
 
     async def fetch_page(self, url: str) -> WebSearchHit:
         """抓取单个网页并提取正文（限制最大字节数与最大字符数）。"""
+        _validate_public_url(url)
         async with self._client() as client:
             response = await client.get(url)
         response.raise_for_status()

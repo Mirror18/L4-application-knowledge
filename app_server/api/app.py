@@ -159,9 +159,9 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
     )
-
-    install_fastapi_trace_middleware(app, layer="L4", service="l4-app")
-
+    _traced_app = install_fastapi_trace_middleware(app, layer="L4", service="l4-app")
+    if _traced_app is not None:
+        app = _traced_app
     # 微服务模式（AICODING_CORS_STANDALONE=false）下 CORS 收口到 api-gateway，避免双头
     if os.environ.get("AICODING_CORS_STANDALONE", "true").lower() != "false":
         app.add_middleware(
