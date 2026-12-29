@@ -21,7 +21,7 @@ from app_server.core.models.diff import DiffReviewAction
 from app_server.core.models.task import TaskCreate
 from app_server.core.orchestrator import TaskNotFoundError
 from app_server.core.orchestrator.state import InvalidTransitionError
-from app_server.core.store import Repositories
+from app_server.core.orchestrator.patch_service import PatchService
 from app_server.apps.coding.profile import normalize_explicit_path
 
 router = APIRouter(prefix="/v1/apps/coding", tags=["coding"])
@@ -97,8 +97,7 @@ async def list_patches(task_id: str, request: Request) -> Any:
         task = await state.task_manager.get_task(task_id)
     except TaskNotFoundError as exc:
         return not_found(str(exc), code="task_not_found")
-    async with state.database.session() as session:
-        patches = await Repositories(session).tasks.list_patches(task_id)
+    patches = await PatchService(state.database).list_patches(task_id)
     patches_key = None
     try:
         import sys
@@ -156,9 +155,7 @@ async def review_task(task_id: str, payload: DiffReviewAction, request: Request)
 async def preview_modified_file(task_id: str, file_path: str, request: Request) -> Any:
     """查看补丁中的修改后内容（用于前端 Diff 视图）。"""
     state = get_state(request)
-    async with state.database.session() as session:
-        patches = await Repositories(session).tasks.list_patches(task_id)
-    target = next((p for p in patches if p.file_path == file_path), None)
+    target = await PatchService(state.database).find_file(task_id, file_path)
     if target is None:
         return not_found(f"补丁中不存在文件: {file_path}", code="patch_file_not_found")
     return {

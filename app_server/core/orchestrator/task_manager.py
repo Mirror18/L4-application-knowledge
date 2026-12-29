@@ -26,6 +26,11 @@ from app_server.core.orchestrator.port import (
     WORKFLOW_DIRECT,
 )
 from app_server.core.orchestrator.runtime import Runtime
+from app_server.core.orchestrator.task_persistence import (
+    apply_approval_updates,
+    persist_profile_failure,
+    persist_profile_result,
+)
 from app_server.core.orchestrator.state import (
     InvalidTransitionError,
     TaskContext,
@@ -166,73 +171,15 @@ class TaskManager:
             result = await profile.run(runtime)
         except Exception as exc:  # noqa: BLE001 - 失败信息持久化后交给 L3 判定 FAILED
             latency_ms = int((time.perf_counter() - started) * 1000)
-            await self._persist_profile_failure(task_id, context, str(exc), latency_ms)
+            await persist_profile_failure(self.database, task_id, context, str(exc), latency_ms)
             raise
         latency_ms = int((time.perf_counter() - started) * 1000)
-        await self._persist_profile_result(task_id, context, result, latency_ms)
+        await persist_profile_result(self.database, task_id, context, result, latency_ms)
         return {
             "task_id": task_id,
             "requires_approval": context.status == "waiting_approval",
             "output_chars": len(result.output_result or ""),
         }
-
-    async def _persist_profile_result(
-        self,
-        task_id: str,
-        context: TaskContext,
-        result: ProfileResult,
-        latency_ms: int,
-    ) -> None:
-        """把 Profile 产出（证据/引用/输出/用量）写入 L4 数据库，状态留给 L3 映射。"""
-        await context.evidence.persist()
-        citations = list(result.citations)
-        if not citations and len(context.evidence) > 0:
-            citations = [
-                {
-                    "evidence_id": item.id,
-                    "citation_index": index,
-                    "claim_text": None,
-                    "is_verified": True,
-                }
-                for index, item in sorted(context.evidence.by_index().items())
-            ]
-        async with self.database.session() as session:
-            repos = Repositories(session)
-            if citations:
-                await repos.tasks.add_citations(task_id=task_id, citations=citations)
-            await repos.tasks.update(
-                task_id,
-                output_result=result.output_result,
-                total_tokens=context.total_tokens,
-                input_tokens=context.input_tokens,
-                output_tokens=context.output_tokens,
-                total_cost_usd=context.total_cost_usd,
-                latency_ms=latency_ms,
-                degraded=list(context.extras.get("degraded") or []),
-            )
-
-    async def _persist_profile_failure(
-        self,
-        task_id: str,
-        context: TaskContext,
-        error_message: str,
-        latency_ms: int,
-    ) -> None:
-        try:
-            await context.evidence.persist()
-        except Exception:  # pragma: no cover - 失败路径尽力而为
-            pass
-        async with self.database.session() as session:
-            repos = Repositories(session)
-            await repos.tasks.update(
-                task_id,
-                total_tokens=context.total_tokens,
-                input_tokens=context.input_tokens,
-                output_tokens=context.output_tokens,
-                total_cost_usd=context.total_cost_usd,
-                latency_ms=latency_ms,
-                error_message=error_message,
-            )
 
     # ------------------------------------------------------------------ 执行（状态机在 L3）
 
@@ -395,22 +342,14 @@ class TaskManager:
         task = await self.get_task(task_id)
         review_status = "approved" if decision == "approve" else "rejected"
         final_status = "completed" if decision == "approve" else "cancelled"
-        async with self.database.session() as session:
-            repos = Repositories(session)
-            patches = await repos.tasks.list_patches(task_id)
-            for patch in patches:
-                if patch_ids and patch.id not in patch_ids:
-                    continue
-                await repos.tasks.update_patch(
-                    patch.id,
-                    review_status=review_status,
-                    reviewer_comment=comment,
-                )
-            await repos.tasks.update(
-                task_id,
-                status=final_status,
-                completed_at=utcnow(),
-            )
+        await apply_approval_updates(
+            self.database,
+            task_id,
+            review_status=review_status,
+            comment=comment,
+            patch_ids=patch_ids,
+            final_status=final_status,
+        )
         self.stream.publish(
             task_id,
             "approval_result",

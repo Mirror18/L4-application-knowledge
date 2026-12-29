@@ -54,7 +54,7 @@ async def create_space(payload: SpaceCreate, request: Request) -> Any:
     state = get_state(request)
     try:
         space = await state.space_engine.create_space(payload)
-    except Exception as exc:  # noqa: BLE001
+    except ValueError as exc:
         return bad_request(str(exc))
     return space.model_dump(mode="json")
 

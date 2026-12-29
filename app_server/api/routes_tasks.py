@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Request
@@ -15,6 +16,8 @@ from app_server.api.errors import bad_request, not_found
 from app_server.core.models.task import TaskCreate
 from app_server.core.orchestrator import TaskNotFoundError
 from app_server.core.orchestrator.state import InvalidTransitionError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 
@@ -29,11 +32,6 @@ class TaskSubmit(BaseModel):
     async_mode: bool = Field(
         default=False, description="true 时立即返回 task_id，后台执行并可用 SSE 跟踪"
     )
-
-
-def _serialize_task(task: Any) -> dict[str, Any]:
-    data = task.model_dump(mode="json")
-    return data
 
 
 @router.post("")
@@ -55,20 +53,17 @@ async def submit_task(payload: TaskSubmit, request: Request) -> Any:
             input_params=payload.input_params,
             trace_id=trace_id,
         )
-    except Exception as exc:  # noqa: BLE001
+    except ValueError as exc:
         return bad_request(str(exc))
 
     if payload.async_mode:
-        try:
-            task = await state.task_manager.create_task(task_create, trace_id=trace_id)
-        except Exception as exc:  # noqa: BLE001
-            return bad_request(str(exc))
+        task = await state.task_manager.create_task(task_create, trace_id=trace_id)
 
         async def _runner() -> None:
             try:
                 await state.task_manager.run_task(task.id)
-            except Exception:  # noqa: BLE001 - 后台任务异常已由 run_task 收敛
-                pass
+            except Exception:  # noqa: BLE001 - 后台任务异常已由 run_task 收敛，这里只记录
+                logger.warning("后台任务执行异常 task_id=%s", task.id, exc_info=True)
 
         state.extras.setdefault("background", set()).add(task.id)
         asyncio.create_task(_runner())
@@ -83,9 +78,7 @@ async def submit_task(payload: TaskSubmit, request: Request) -> Any:
         final = await state.task_manager.submit_and_run(task_create, trace_id=trace_id)
     except InvalidTransitionError as exc:
         return bad_request(str(exc))
-    except Exception as exc:  # noqa: BLE001
-        return bad_request(str(exc))
-    return _serialize_task(final)
+    return final.model_dump(mode="json")
 
 
 @router.get("")
@@ -100,7 +93,7 @@ async def list_tasks(
     tasks = await state.task_manager.list_tasks(
         app_type=app_type, status=status, limit=min(max(limit, 1), 200)
     )
-    return {"tasks": [_serialize_task(t) for t in tasks]}
+    return {"tasks": [(t) for t in tasks]}
 
 
 @router.get("/{task_id}")
@@ -111,7 +104,7 @@ async def get_task(task_id: str, request: Request) -> Any:
         task = await state.task_manager.get_task(task_id)
     except TaskNotFoundError as exc:
         return not_found(str(exc), code="task_not_found")
-    return _serialize_task(task)
+    return task.model_dump(mode="json")
 
 
 @router.get("/{task_id}/steps")
