@@ -6,7 +6,7 @@
 ## 1. 设计原则
 
 1. **真实 PostgreSQL + pgvector，外部模型可控**：
-   - 存储与向量检索使用真实 PostgreSQL `l4_test` schema + `public.vector(256)` + HNSW 索引，
+   - 存储与向量检索使用真实 PostgreSQL `l4_test` schema + pgvector `vector` 列（维度随 `embedding_dim` 配置，V2 起不再固定 256）
      DDL 来自 `migrations/V1__init_schema.sql`；
    - 不使用 SQLite 内存库、不在 Python 侧计算向量相似度；
    - LLM 用测试内脚本化假实现（`ScriptedLLM` / `MockLLM` / `llm_mode="mock"`），不访问真实 L1；
@@ -17,7 +17,7 @@
    - Profile 层：RAG / Deep Research / Coding Agent 各自独立测试；
    - 接口层：REST 路由 + SSE + 内部回调；
    - 端到端：三大 Profile 走 Memory/Mock 的完整场景测试。
-3. **隔离**：每用例前后 TRUNCATE 全部 10 张表（CASCADE）；session 结束 DROP `l4_test`；
+3. **隔离**：每用例前后 TRUNCATE 全部 16 张表（CASCADE）；session 结束 DROP `l4_test`；
    临时文件（仓库目录、报告、Trace）统一使用 `tmp_path`；测试进程开启 pgvector 扩展已在 DB 级安装。
 4. **不引入兼容层测试**：只验证 PostgreSQL/schema/Flyway 迁移后的行为，不保留 SQLite 分支测试。
 
@@ -36,7 +36,7 @@
 
 ```text
 L4-application-knowledge/
-├── migrations/V1__init_schema.sql     # 测试 schema l4_test（含 pgvector vector(256) + HNSW）
+├── migrations/V1–V7*.sql              # 测试 schema l4_test（pgvector vector，V1–V7 迁移）
 └── tests/
     ├── __init__.py
     ├── conftest.py                    # l4_test 建表/清理/session 删除；create_test_database()
@@ -62,7 +62,7 @@ L4-application-knowledge/
 
 ## 4. 覆盖重点
 
-- **存储/pgvector**：10 张表 CRUD、外键级联、证据只读、JSONB 往返、`vector(256)` 入库与 `<=>` 检索、HNSW、空间隔离；
+- **存储/pgvector**：16 张表 CRUD、外键级联、证据只读、平铺列/键值子表边界聚合、`vector` 入库与 `<=>` 检索、空间隔离；
 - **检索质量**：Dense(pgvector)+BM25 融合排序、代码行号引用、增量内容哈希跳过、目录批量导入忽略隐藏/二进制；
 - **反幻觉**：证据池稳定编号、引用角标校验、清单外引用净化、代码行号越界校验；
 - **Profile**：RAG 路由与引用；Research 搜索/snapshot 空间/报告；Coding diff/沙箱/审批/重试/路径安全；
@@ -71,7 +71,7 @@ L4-application-knowledge/
 
 ## 5. 扩展规范
 
-- 向量/检索改动：必须在 `integration/test_spaces.py` 增加真实 SQL 检索断言，并检查 `vector(256)` 维度与评分方向；
+- 向量/检索改动：必须在 `integration/test_spaces.py` 增加真实 SQL 检索断言，并检查 `embedding_dim` 维度与评分方向；
 - 新业务表/列：通过 `migrations/V*.sql` 演进，同时更新 `conftest.py` 表清单与 `integration/test_store.py`；
 - 新 Profile/新工具：先写纯逻辑单测（解析/校验/安全边界），再写假 LLM 的 Profile 端到端用例，最后补 `e2e/test_e2e_profiles.py`；
 - 涉及外部服务一律注入 fake/`httpx.MockTransport`，不得在默认测试中访问真实 L1/L2/L3/网络。

@@ -47,7 +47,7 @@
 供开发、接口联调和配置查询使用：
 
 - [系统核心架构白皮书](../ARCHITECTURE.md)：顶层代码结构、模块流向与设计规范。
-- [数据库全量 Schema 与 DDL](reference/database-schema.md)：10 张表结构、字段含义、索引与 SQL 范例。
+- [数据库全量 Schema 与 DDL](reference/database-schema.md)：PostgreSQL `l4` schema 16 张表（V1–V7 迁移、pgvector、无 JSONB）。
 - [REST API 接口规范](reference/rest-api.md)：全量 HTTP 路由、请求/响应体与错误码。
 - [SSE 流式事件协议规范](reference/sse-protocol.md)：10 类事件、订阅语义与典型事件序列。
 - [环境变量字典](reference/env-variables.md)：端口、下层地址、运行模式、检索/计费/Trace 配置全项。

@@ -129,182 +129,59 @@ app_server/clients/                      下层调用适配器
 
 ### 3.1 存储选型与多环境适配
 
-为满足本地单机零外部依赖运行，同时支持腾讯云生产环境平滑扩展，采用 **双层存储体系**：
-- **主关系存储**：采用 SQLAlchemy 2.0 Async。
-  - 本地/默认：共享 PostgreSQL 库 `aicoding` 的 `l4` schema（`postgresql+asyncpg://aicoding:aicoding@127.0.0.1:55432/aicoding`，Flyway 管理 DDL）；
-  - 可用 `AICODING_L4_DATABASE_URL` / `AICODING_L4_DB_SCHEMA` 覆盖；向量列使用 pgvector `public.vector(256)` + HNSW。
-- **Dense 向量检索**：本地确定性哈希向量（Hashing Trick，`app_server/core/spaces/embeddings.py:embed_text`，blake2b 符号哈希 + L2 归一化，维度默认 256，可由 `AICODING_EMBEDDING_DIM` 配置），**直接存于 `chunks.metadata.embedding`**（PostgreSQL JSONB 列），余弦相似度在内存计算；
-- **Sparse 检索**：BM25 内存计算（`chunks.content`）；
-- **不依赖外部向量库**：无 Chroma / LanceDB / pgvector / Qdrant，零外部 embedding 服务。
+- **主关系存储**：SQLAlchemy 2.0 Async + `asyncpg`，共享 PostgreSQL 库 `aicoding` 的 `l4` schema
+  （可用 `AICODING_L4_DATABASE_URL` / `AICODING_L4_DB_SCHEMA` 覆盖；Flyway `migrations/V1–V7` 管理 DDL；
+  运行库 16 张表、0 个 `jsonb` 列）。
+- **向量检索**：pgvector `public.vector` 列（`l4.chunks.embedding`），维度随 `embedding_dim` 配置
+  （默认 256，V2 起不再固定为 `vector(256)`，V2 已删除旧 HNSW 索引；当前无 HNSW 索引，固定维度后需按需手工创建，见 `docs/reference/database-schema.md`）；查询在数据库侧用 `<=>` 余弦距离计算并限制候选集。
+- **Embedding 提供方**：默认 `L1EmbeddingProvider`（经 L1 `/v1/embeddings` 取语义向量），
+  `HashEmbeddingProvider` 仅在显式允许（`AICODING_ALLOW_HASH_FALLBACK=true`）或测试/mock 时兜底。
+- **Sparse 检索**：BM25 在 Python 侧对 `chunks.content` 计算，与 Dense 分数归一化融合（权重来自空间配置）。
+- **不依赖外部向量库**：无 Chroma / LanceDB / Qdrant，向量存储即 pgvector。
 
 ### 3.2 实体关系模型（ER 拓扑）
 
 ```
- [spaces] 知识空间 (Doc / Code / Web)
+ [spaces] 知识空间 (document / code_repo / web_snapshot)
     │ 1
-    │
-    ├───── N ──▶ [source_artifacts] 实体文件/网页快照/代码文件
+    ├───── N ──▶ [source_artifacts] 文件/网页快照/代码文件
     │                     │ 1
-    │                     │
-    │                     └───── N ──▶ [chunks] 切片块 (供检索与向量化)
+    │                     └───── N ──▶ [chunks] 切片块（pgvector embedding）
     │                                     │ 1
-    │ 1                                   │
-    │                                     ▼ 0..1
-    └───── N ───────────────────────▶ [evidences] 证据中心 (不可篡改原文凭证)
+    │ 1                                   ▼ 0..1
+    └───── N ───────────────────────▶ [evidences] 证据池（不可篡改原文）
                                           │ 1
-                                          │
                                           ▼ N
-                                  [task_citations] 任务报告引用明细
-                                          ▲
-                                          │ N
- [tasks] 任务主表 (生命周期/Token/成本) ──┤ 1
-    │ 1                                   │
-    ├───── N ──▶ [task_steps] 子步骤/子问题树
-    │
-    ├───── N ──▶ [diff_patches] (Coding 专属: 代码补丁与测试结果)
-    │
-    ├───── N ──▶ [chat_messages] (RAG 专属: 对话历史与多轮上下文)
-    │                ▲
-    │                │ 1
-    └───── N ──▶ [chat_threads] (RAG 会话线程, selected_space_ids)
+                                  [task_citations] 引用明细（含语义校验列）
+
+ [tasks] 任务主表（生命周期/Token/成本/Trace）
+    ├───── N ──▶ [task_steps] 子步骤/子问题树 ──▶ [task_step_arguments] 参数键值
+    ├───── N ──▶ [task_params] 任务扩展参数键值
+    ├───── N ──▶ [task_degradations] 降级明细
+    ├───── N ──▶ [diff_patches] 代码补丁与审查（Coding）
+    ├───── N ──▶ [chat_messages] 对话消息（RAG）
+    └───── N ──▶ [chat_threads] ──▶ [chat_thread_spaces] ↔ [spaces]
+                                   └─────▶ [chat_feedbacks]
+ [space_stats_daily] 空间健康度日统计
 ```
 
-> 完整 10 张表 DDL、索引清单与字段字典见 [`docs/reference/database-schema.md`](docs/reference/database-schema.md)（DDL 真相源）。
+> 完整 16 张表的 DDL、索引与迁移见 [`docs/reference/database-schema.md`](docs/reference/database-schema.md)（唯一真相源）。
 
-### 3.3 核心数据表结构（DDL 摘要）
+### 3.3 表清单（摘要）
 
-下表为速览；10 张表的完整 DDL、索引清单与字段字典以 [`docs/reference/database-schema.md`](docs/reference/database-schema.md) 为唯一真相源，
-避免两处漂移。
+| 域 | 表 |
+|---|---|
+| 知识与检索 | `spaces`、`source_artifacts`、`chunks`、`evidences` |
+| 任务与步骤 | `tasks`、`task_params`、`task_degradations`、`task_steps`、`task_step_arguments`、`task_citations`、`diff_patches` |
+| 会话与反馈 | `chat_threads`、`chat_thread_spaces`、`chat_messages`、`chat_feedbacks`、`space_stats_daily` |
 
-#### (1) `spaces` 知识空间表
-```sql
-CREATE TABLE spaces (
-    id VARCHAR(64) PRIMARY KEY,                  -- 空间唯一ID (如 sp_doc_sales, sp_repo_backend)
-    name VARCHAR(128) NOT NULL,                  -- 展示名称
-    space_type VARCHAR(32) NOT NULL,             -- 'document' | 'code_repo' | 'web_snapshot'
-    description TEXT,                            -- 空间语义描述（用于路由判断）
-    tenant_id VARCHAR(64) DEFAULT 'default',     -- 多租户标识
-    is_public BOOLEAN DEFAULT FALSE,             -- 是否公共空间
-    config JSONB DEFAULT '{}',                   -- 扩展配置 (如 git_url, chunk_size 等)
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_spaces_tenant_type ON spaces(tenant_id, space_type);
-```
-
-#### (2) `source_artifacts` 原始资产表
-```sql
-CREATE TABLE source_artifacts (
-    id VARCHAR(64) PRIMARY KEY,                  -- 资产ID (art_xxx)
-    space_id VARCHAR(64) NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-    uri VARCHAR(1024) NOT NULL,                  -- 相对文件路径或网页 URL
-    title VARCHAR(512),                          -- 标题 / 文件名
-    content_hash VARCHAR(64) NOT NULL,           -- SHA-256 哈希 (用于增量变更比对)
-    raw_content TEXT,                            -- 原始正文
-    file_size_bytes INTEGER DEFAULT 0,
-    status VARCHAR(32) DEFAULT 'indexed',        -- 'pending' | 'indexing' | 'indexed' | 'failed'
-    metadata JSONB DEFAULT '{}',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_artifacts_space_uri ON source_artifacts(space_id, uri);
-```
-
-#### (3) `chunks` 检索切片表
-```sql
-CREATE TABLE chunks (
-    id VARCHAR(64) PRIMARY KEY,                  -- 切片ID (chk_xxx)
-    space_id VARCHAR(64) NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-    artifact_id VARCHAR(64) NOT NULL REFERENCES source_artifacts(id) ON DELETE CASCADE,
-    chunk_index INTEGER NOT NULL,                -- 顺序编号
-    content TEXT NOT NULL,                       -- 文本正文 (供 BM25 与 Prompt 组装)
-    token_count INTEGER NOT NULL,                -- Token 计数
-    line_start INTEGER,                          -- 起始行号
-    line_end INTEGER,                            -- 结束行号
-    vector_id VARCHAR(128),                      -- 预留字段，当前代码未使用
-    metadata JSONB DEFAULT '{}',                 -- Dense 向量存于 metadata.embedding（本地哈希向量）
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_chunks_space_artifact ON chunks(space_id, artifact_id);
-```
-
-#### (4) `evidences` 证据条目池
-```sql
-CREATE TABLE evidences (
-    id VARCHAR(64) PRIMARY KEY,                  -- 证据ID (ev_xxx)
-    space_id VARCHAR(64) REFERENCES spaces(id) ON DELETE SET NULL,
-    artifact_id VARCHAR(64) REFERENCES source_artifacts(id) ON DELETE SET NULL,
-    chunk_id VARCHAR(64) REFERENCES chunks(id) ON DELETE SET NULL,
-    source_type VARCHAR(32) NOT NULL,            -- 'web_url' | 'code_file' | 'doc_chunk'
-    uri VARCHAR(1024) NOT NULL,                  -- 展示来源
-    title VARCHAR(512) NOT NULL,
-    line_start INTEGER,
-    line_end INTEGER,
-    snippet TEXT NOT NULL,                       -- 证据原文片段 (不可篡改)
-    confidence FLOAT DEFAULT 1.0,                -- 置信度
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_evidences_uri ON evidences(uri);
-```
-
-#### (5) `tasks` 统一任务表
-```sql
-CREATE TABLE tasks (
-    id VARCHAR(64) PRIMARY KEY,                  -- 任务ID (task_xxx)
-    app_type VARCHAR(32) NOT NULL,               -- 'research' | 'coding' | 'rag'
-    title VARCHAR(256) NOT NULL,
-    status VARCHAR(32) NOT NULL DEFAULT 'pending', -- 'pending' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled'
-    input_params JSONB NOT NULL DEFAULT '{}',
-    output_result TEXT,                          -- 最终 Markdown 报告或总结
-    
-    -- 计费、用量与 Trace 契约字段
-    total_tokens INTEGER DEFAULT 0,
-    input_tokens INTEGER DEFAULT 0,
-    output_tokens INTEGER DEFAULT 0,
-    total_cost_usd NUMERIC(10, 6) DEFAULT 0.0,
-    latency_ms INTEGER DEFAULT 0,
-    trace_id VARCHAR(64) NOT NULL,
-    
-    error_message TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    completed_at TIMESTAMP WITH TIME ZONE
-);
-CREATE INDEX idx_tasks_app_status ON tasks(app_type, status);
-CREATE INDEX idx_tasks_trace ON tasks(trace_id);
-```
-
-#### (6) `task_citations` 引用明细表
-```sql
-CREATE TABLE task_citations (
-    id VARCHAR(64) PRIMARY KEY,                  -- 引用ID (cit_xxx)
-    task_id VARCHAR(64) NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    evidence_id VARCHAR(64) NOT NULL REFERENCES evidences(id) ON DELETE CASCADE,
-    citation_index INTEGER NOT NULL,             -- 报告中展现的编号 (如 [1], [2])
-    claim_text TEXT,                             -- 论断原句 (供反思验证)
-    is_verified BOOLEAN DEFAULT TRUE,            -- 是否通过反幻觉校验
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE UNIQUE INDEX uq_task_citation_idx ON task_citations(task_id, citation_index);
-```
-
-#### (7) `diff_patches` 代码补丁与审查表（Coding 专属）
-```sql
-CREATE TABLE diff_patches (
-    id VARCHAR(64) PRIMARY KEY,                  -- 补丁ID (patch_xxx)
-    task_id VARCHAR(64) NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    step_id VARCHAR(64),
-    file_path VARCHAR(1024) NOT NULL,
-    original_code_snippet TEXT,
-    modified_code_snippet TEXT,
-    unified_diff TEXT NOT NULL,                  -- 标准 git diff
-    sandbox_status VARCHAR(32) DEFAULT 'pending',-- 'passed' | 'failed' | 'skipped'
-    sandbox_output TEXT,                         -- 测试命令运行的 stdout/stderr
-    retry_count INTEGER DEFAULT 0,
-    review_status VARCHAR(32) DEFAULT 'pending', -- 'pending' | 'approved' | 'rejected'
-    reviewer_comment TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_patches_task_file ON diff_patches(task_id, file_path);
-```
+- **关系化边界**：对外 Pydantic 模型（`SpaceRead.config`、`TaskRead.input_params`、`TaskStepEvent.input_payload` 等）
+  保持原字段形状；DB 落平铺列与键值子表，仓储层负责聚合/拆分（单一口径在 DB，兼容只在边界）。
+- **去 JSONB**：V5 移除了 `spaces.config`、`source_artifacts.metadata`、`chunks.metadata`、
+  `chat_threads.selected_space_ids`、`tasks.input_params`/`degraded`、`task_citations.entailment`、
+  `task_steps.input_payload`/`output_payload` 等 JSONB 列，改平铺列 + `task_params` / `task_degradations` /
+  `task_step_arguments` / `chat_thread_spaces` 子表；V7 补齐 `keywords`、`kind`、方向与降级明细。
+- **无 SQLite**：历史 SQLite / 内存库实现已移除，测试使用真实 PostgreSQL `l4_test` schema。
 
 ---
 
@@ -356,4 +233,4 @@ docs/
    - `CostMetrics`：顶部实时看板，显示本次任务与会话累计的 Token（Prompt/Completion）、耗时毫秒数以及按汇率折算的花费（USD/RMB）；
    - `StepTimeline`：基于 SSE 事件的实时步骤树面板，按 `parent_step_id` 还原子步骤并支持输出明细展开；
    - `TaskResultCard` / `TaskStatusBadge` / `Toast`：统一结果外壳、状态语义与提示。
-3. **单一任务运行时管道**：`web/src/store.ts::TaskController` 按 `AppType` 维护独立任务会话，所有视图共享同一条 SSE 订阅（含断线降级轮询）、幂等事件归约与水合逻辑；切换 Tab 不中断后台任务，支持 `?tab=` 同步、最近任务历史回看与任务取消。完整设计规范见 [`frontend-design-architecture.md`](docs/explanation/frontend-design-architecture.md)。
+3. **单一任务运行时管道**：前端统一由仓库根 `admin/`（Vue 3 + Vite + Pinia，经 `api-gateway`）提供；工作台视图位于 `admin/src/modules/workspace/`，按 `AppType` 维护独立任务会话，所有视图共享同一条 SSE 订阅（含断线降级轮询）、幂等事件归约与水合逻辑；切换 Tab 不中断后台任务，支持最近任务历史回看与任务取消。完整设计规范见 [`frontend-design-architecture.md`](docs/explanation/frontend-design-architecture.md)。

@@ -104,7 +104,7 @@ curl http://localhost:8400/v1/system/downstream
 
 - 前端与 API **同源**（都从 8080 访问），因此不需要 `VITE_API_BASE`、也不需要处理跨域；
 - Nginx 对 `/v1/` 关闭 `proxy_buffering`、`proxy_read_timeout 3600s`，保证 SSE 长连接不被缓冲或切断；
-- 数据卷：`l4_data → /data`（SQLite）、`l4_traces → /traces`（Trace JSONL）。
+- 数据卷：`l4_data → /data`（本地结果/降解兜底）、`l4_traces → /traces`（Trace JSONL）；结构化数据走共享 PostgreSQL `l4` schema。
 
 ---
 

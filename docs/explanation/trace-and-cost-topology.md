@@ -131,7 +131,7 @@ TaskManager / Runtime
 | 某任务在 L1 的用量明细 | `curl "http://127.0.0.1:8100/admin/usage?trace_id=..."`（L1 管理 API） |
 | L4 所有 LLM 事件 | `grep '"layer": "L4".*"kind": "llm"' traces/trace.jsonl` |
 | 失败事件 | `grep '"status": "error"' traces/trace.jsonl` |
-| 任务 Token/成本 | `GET /v1/tasks/{id}` 或 SQLite `SELECT total_tokens, total_cost_usd FROM tasks WHERE id=...` |
+| 任务 Token/成本 | `GET /v1/tasks/{id}` 或 PostgreSQL `SELECT total_tokens, total_cost_usd FROM l4.tasks WHERE id=...` |
 
 **成本口径**：L4 优先读取 L1 非流式响应头 `X-Cost-Usd`（与 L1 `/admin/usage` 同源，避免两处维护单价表）；
 仅在网关未回传该头（如 Mock LLM 或旧版兼容网关）时回退本地单价折算。
