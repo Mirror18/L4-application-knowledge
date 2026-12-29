@@ -7,6 +7,8 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8400}"
+# CPU 推理环境下 RAG / Research / Coding 单次同步任务耗时较长，统一放宽并允许覆盖
+SMOKE_LLM_TIMEOUT="${SMOKE_LLM_TIMEOUT:-1800}"
 echo "==> 冒烟目标: $BASE_URL"
 
 step() { echo; echo "--- $1"; }
@@ -34,7 +36,7 @@ curl -fsS -X POST "$BASE_URL/v1/spaces/$SPACE_ID/documents" \
 echo
 
 step "5. RAG 问答（带引用）"
-RAG="$(curl -fsS -X POST "$BASE_URL/v1/apps/rag/query" \
+RAG="$(curl -fsS -m "$SMOKE_LLM_TIMEOUT" -X POST "$BASE_URL/v1/apps/rag/query" \
   -H 'Content-Type: application/json' \
   -d "{\"query\":\"退货期限是多久\",\"space_ids\":[\"$SPACE_ID\"]}")"
 echo "$RAG" | python3 -c "
@@ -75,7 +77,7 @@ WEB_SPACE="$(curl -fsS -X POST "$BASE_URL/v1/spaces" \
 curl -fsS -X POST "$BASE_URL/v1/spaces/$WEB_SPACE/documents" \
   -H 'Content-Type: application/json' \
   -d '{"uri":"https://example.org/smoke","title":"冒烟网页","kind":"web","content":"检索增强生成通过外部知识检索提升大模型回答准确性。"}' >/dev/null
-RESEARCH="$(curl -fsS -X POST "$BASE_URL/v1/apps/research/tasks" \
+RESEARCH="$(curl -fsS -m "$SMOKE_LLM_TIMEOUT" -X POST "$BASE_URL/v1/apps/research/tasks" \
   -H 'Content-Type: application/json' \
   -d '{"topic":"检索增强生成","max_subquestions":2}')"
 echo "$RESEARCH" | python3 -c "
@@ -124,7 +126,7 @@ print(json.dumps({
     "require_approval": True,
 }))
 PY
-curl -fsS -m 300 -X POST "$BASE_URL/v1/apps/coding/tasks" \
+curl -fsS -m "$SMOKE_LLM_TIMEOUT" -X POST "$BASE_URL/v1/apps/coding/tasks" \
   -H 'Content-Type: application/json' --data-binary @"$WORK/coding.json" > "$WORK/coding_resp.json"
 python3 - "$WORK/coding_resp.json" <<'PY'
 import json, sys
